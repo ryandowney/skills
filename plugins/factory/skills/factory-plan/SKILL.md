@@ -6,7 +6,10 @@ description: Produce an exhaustive implementation plan from a spec — requireme
 # factory-plan — the plan everything downstream is built from
 
 Turns a spec (`$ARGUMENTS` — literal text or a path) into one document an implementer can execute
-without re-deriving anything.
+without re-deriving anything. `--brief <path>` passes the `/product-owner` product brief (the
+factory always does on `full`): its stories, acceptance criteria, states, non-goals and
+simplifications are the requirements the plan builds, and it overrides the raw spec where they
+differ.
 
 The most important outputs are not the file list:
 
@@ -36,10 +39,12 @@ The most important outputs are not the file list:
 
    - **Decisions** — at the very top, every decision the user has made (in chat, on a call, in the
      ticket), dated, each marked as overriding the spec where it does. Later sections must agree with
-     it; this block wins when they don't.
+     it; this block wins when they don't. The product brief's decisions come in as they are, the
+     ones the product owner took still marked *proposed — needs review* until Gate 1.
    - **Requirements** — functional and non-functional; explicit in-scope / out-of-scope; every open
      question resolved or flagged for Gate 1. A business rule (a rate, a role, a wording) is never
-     assumed — it is flagged.
+     assumed — it is flagged. With a brief: one line per story and acceptance criterion (`S1.2`), the
+     brief's non-goals as out-of-scope, and nothing in scope that no story asks for.
    - **Affected surface, per layer, bottom-up** — exact backend files by layer, then frontend data
      (types, accessors, API mocks), then routes and components. A thing belongs to the lowest layer it
      can live in.
@@ -123,7 +128,8 @@ The most important outputs are not the file list:
      real API, the migration applied). Smoke and the conductor's stress pass are mandatory for anything
      with a queue, an external API or a user-facing flow.
    - **Verification matrix** — numbered user paths with their expected outcomes, each tagged with its
-     source (spec / decision / plan): every flow end to end, every action from every place it is
+     source (spec / brief story / decision / plan), every acceptance criterion in the brief on at
+     least one line: every flow end to end, every action from every place it is
      offered, loading / empty / error states, validation, a second user, deep links and back/forward,
      counts and badges that must agree, narrow width, keyboard, motion. `/factory-verify` clicks
      through exactly this list at the end. For a bug fix: the reproduction, the fixed behaviour, and
@@ -134,8 +140,16 @@ The most important outputs are not the file list:
 
 4. **UI triage.** Run `/ui-triage <plan path>`. If `substantive`, run
    `/ux-design <plan path> --live --design <next to the plan>` and link it from the plan; its
-   acceptance checklist joins the verification matrix. Return the verdict and design path so the
+   acceptance checklist joins the verification matrix. Pass it `--brief` when there is one (it has the
+   product owner critique its design and mocks). Return the verdict and design path so the
    conductor can record them and hand them to `/factory-fix`.
+
+   **Product review.** On `full` (and whenever there is a brief), run
+   `/product-owner review <plan path> --brief <brief> [--delegated]` in a fresh subagent. Apply its
+   blocker and should-fix changes to the plan yourself — they are concrete edits, not opinions —
+   unless one conflicts with a contract or a house rule; then keep the plan and carry the finding to
+   Gate 1 with the reason. Its open questions join the plan's Gate 1 list. One round; a second
+   opinion on the same plan buys little.
 
 5. **Read the plan yourself.** Check the contracts hardest: a line that restates a function name
    (`MUST create the task`) is a label, not intent — it yields no test that could fail. Check that lane
@@ -154,7 +168,8 @@ The most important outputs are not the file list:
 The plan path, a 5–8 line summary, the migration chosen, **the handler contracts in full**, the lane
 map (with the reason for its lane count and each lane's test budget), the integration stages, the Shared files section and its `foreignOwned` list when
 there is one, the guard tests, the verification matrix line count (and the lines themselves on request), the UI triage verdict
-and design path, and every assumption made where the spec was silent.
+and design path, the product review's verdict and the findings and open questions it carries to
+Gate 1, and every assumption made where the spec was silent.
 
 This is **Gate 1**: the caller gets the user's approval before `/factory-execute`. The contracts and
 the matrix are the parts most worth a human's eye — cheap to correct now, expensive after tests exist.

@@ -12,7 +12,7 @@
     {
       "name": "factory",
       "source": "./plugins/factory",
-      "description": "Spec → plan → contracts → parallel lanes → review → PR → browser-verified with GIF evidence (14 skills): conductor, stage skills, UX design/review, and standalone reviews. Bug-fix route included."
+      "description": "Spec → plan → contracts → parallel lanes → review → PR → browser-verified with GIF evidence (15 skills): conductor, stage skills, a product-owner persona, UX design/review, and standalone reviews. Bug-fix route included."
     },
     {
       "name": "qa",

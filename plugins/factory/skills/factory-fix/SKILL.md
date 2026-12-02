@@ -14,8 +14,8 @@ something needs a decision, not another attempt.
 ## Loop
 
 1. **Review.** `/factory-review` over the scope (current branch by default; `$ARGUMENTS` honoured
-   the same way), passing the plan path, the UI-triage verdict and the design path when the caller
-   has them, so the UI review runs when it should. Read the verdict and findings.
+   the same way), passing the plan path, the UI-triage verdict, the design path and the product brief
+   when the caller has them, so the UI review runs when it should. Read the verdict and findings.
 
 2. **PASS → done.** Report the clean verdict and stop.
 

@@ -1,6 +1,6 @@
 ---
 name: ux-design
-description: UX/UI planning for a feature with real UI. Reads the plan, the repo's UI kit doc if it has one, and the existing screens most like what is being built (optionally screenshotting the live app), then writes a design doc naming the exact components to reuse, layout and spacing in the app's own scale, dialog strategy, every state, copy, and an acceptance checklist the implementer builds to and /ux-review checks. Run before Gate 1 when /ui-triage says substantive. Invoke as /ux-design <plan path> [--design <output path>] [--live].
+description: UX/UI planning for a feature with real UI. Reads the plan, the repo's UI kit doc if it has one, and the existing screens most like what is being built (optionally screenshotting the live app), then writes a design doc naming the exact components to reuse, layout and spacing in the app's own scale, dialog strategy, every state, copy, and an acceptance checklist the implementer builds to and /ux-review checks. Builds from the /product-owner brief's stories and states when there is one, and has the product owner critique the draft and mocks before it is returned. Run before Gate 1 when /ui-triage says substantive. Invoke as /ux-design <plan path> [--design <output path>] [--brief <product brief>] [--live].
 ---
 
 # ux-design — new UI that looks like the rest of the app
@@ -13,7 +13,12 @@ first, invent last. The design doc is read by the human at Gate 1, the frontend 
 
 - `$ARGUMENTS`: the plan path; `--design <path>` (default: next to the plan, `<plan dir>/<slug>-design.md`,
   so a plan committed to the repo links a design others can open);
-  `--live` to also screenshot the running app.
+  `--live` to also screenshot the running app; `--brief <path>` for the `/product-owner` product
+  brief (the factory passes it).
+- **The brief is the requirement.** Its stories and acceptance criteria say what each screen must let
+  the user do; its states list is the floor for the States section; its non-goals and
+  simplifications are not designed back in. Copy the brief's exact words where it gives them. A
+  design need the brief does not cover is an open question, not an invention.
 - **Mockups decide function, not look — unless the user says otherwise.** Spec screenshots are often
   from a future redesign. Unless told to adopt the new look, build with the app's current components
   and styles, and use the mockups only for what is on the screen, in what order, doing what. Ask at
@@ -48,6 +53,12 @@ first, invent last. The design doc is read by the human at Gate 1, the frontend 
    where the spec gives them.
 7. **Motion**: what animates, how long, and that it is off under reduced motion.
 8. **Accessibility**: focus into dialogs and back out, Esc closes, labelled controls, keyboard paths.
+9. **Product critique.** Once the draft (and any mocks it produced or relies on) exists, run
+   `/product-owner review <design path> --mocks <paths> [--brief <brief>] [--delegated]` in a fresh
+   subagent. Apply its blocker and should-fix changes — flow, consistency, copy, states,
+   accessibility basics, UI that no job needs — unless one would break reuse of an existing
+   component; then keep the design and carry the finding to Gate 1 with the reason. One round. Its
+   open questions join the design's.
 
 ## Output — the design doc
 
@@ -66,6 +77,7 @@ first, invent last. The design doc is read by the human at Gate 1, the frontend 
 - Interactions (what calls what; refetch vs optimistic; notices)
 ## New components — name, location, composition, why nothing existing fits
 ## Acceptance checklist — 8–20 binary, checkable items /ux-review verifies (grep-able or observable)
+## Product review — verdict, findings applied, findings carried to Gate 1
 ## Open questions for Gate 1 (at most 5)
 ```
 

@@ -63,7 +63,7 @@ findings before §3 — consolidation happens there, in this orchestrator, never
 
 4. **UI (when the caller passes a `substantive` UI-triage verdict, or asks; standalone, run `/ui-triage`
    on the plan when the diff touches the frontend).**
-   `/ux-review --design <design doc> --live` — reuse of the app's components, no nested dialogs,
+   `/ux-review --design <design doc> [--brief <product brief>] --live` — reuse of the app's components, no nested dialogs,
    spacing in the app's scale, every state present, the design's acceptance checklist. Its
    blocker / should-fix findings join the consolidation below like any other.
 

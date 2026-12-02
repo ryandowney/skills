@@ -1,16 +1,17 @@
 ---
 name: factory
-description: Software-factory conductor. Drives a feature or a bug fix from a spec to a merge-ready, browser-verified PR — plan (with UI triage and UX design when there is real UI) → contracts as code → parallel lanes → integration → whole-diff review and fix → optional stress test → PR and CI → full browser click-through with GIF evidence posted to the PR and issue. Two human gates (approve the plan; review and merge). Invoke with a spec, a spec file, or `bug <description or issue>`. Invoke the stage skills to run one stage alone.
+description: Software-factory conductor. Drives a feature or a bug fix from a spec to a merge-ready, browser-verified PR — product-owner shaping (stories, states, simplifications, open questions) → plan (with UI triage, UX design when there is real UI, and a product review) → contracts as code → parallel lanes → integration → whole-diff review and fix → optional stress test → PR and CI → full browser click-through with GIF evidence posted to the PR and issue. Two human gates (approve the plan; review and merge). Invoke with a spec, a spec file, or `bug <description or issue>`. Invoke the stage skills to run one stage alone.
 ---
 
 # factory — the conductor
 
 Chains the pipeline and enforces the two human gates. **Gate 1** = approve the plan, its contracts,
-its verification matrix and (for real UI) its design. **Gate 2** = human review and merge, with the
-evidence in front of them. Everything between runs without stopping.
+its verification matrix, (for real UI) its design, and the product owner's decisions and open
+questions. **Gate 2** = human review and merge, with the evidence in front of them. Everything
+between runs without stopping.
 
-Each stage is its own skill and runs standalone. This conductor holds the shared state — spec, plan,
-branch, baseline, run manifest — and passes it along.
+Each stage is its own skill and runs standalone. This conductor holds the shared state — spec,
+product brief, plan, branch, baseline, run manifest — and passes it along.
 
 **Repo:** resolve, never hardcode: `REPO=$(git rev-parse --show-toplevel)`. Build, test, run and
 worktree commands come from `AGENTS.md` / `CLAUDE.md`; when they disagree with a default here, they win.
@@ -59,7 +60,7 @@ Classify first. Judgment picks the route; the routes themselves are fixed.
 |---|---|---|
 | `direct` | typo, copy, config, a single file with no test surface | just make the change |
 | `bugfix` | a defect with a reproducible symptom | reproduce → fix → review → ship → verify (below) |
-| `single-unit` | one handler-sized change | plan + contracts (Gate 1), implement in-session, tests by a different subagent from the contract, `/factory-fix`, ship, verify |
+| `single-unit` | one handler-sized change | product brief when user-facing, plan + contracts (Gate 1), implement in-session, tests by a different subagent from the contract, `/factory-fix`, ship, verify |
 | `full` | spans layers, new tests across tiers, an auth/permission boundary, or a new screen | the whole pipeline |
 
 State the route and the one-line reason in the run manifest. Between `single-unit` and `full`, pick
@@ -73,33 +74,42 @@ State the route and the one-line reason in the run manifest. Between `single-uni
    counts and known failures. It is also `/factory-execute`'s pre-flight — do not run it twice.
    Mass-Inconclusive or mass-skipped DB tests mean Docker is down — fix that first; it is not a baseline.
 
-2. **Plan** → `/factory-plan`. It returns the plan with the decisions block, contracts, Phase 0 file
-   list, lane map, smoke steps and verification matrix, and runs `/ui-triage` (and `/ux-design` when
-   substantive).
+2. **Shape** → `/product-owner <spec> --delegated`. It reads the repo's PRDs, decisions, designs and
+   existing screens and returns the **product brief**: stories with acceptance criteria, states,
+   non-goals, the simplifications it chose, the decisions it took (marked *proposed — needs review*)
+   and its open questions. When the human is still in the session and the spec is thin, run it
+   interactively instead, before the run goes unattended. Skip it on `direct` and `bugfix`.
 
-   **GATE 1.** Present the summary, **the contracts in full**, the lane map, the verification matrix
-   and the design's acceptance checklist. Get approval (ExitPlanMode if plan mode is active,
+3. **Plan** → `/factory-plan <spec> --brief <brief path>`. It returns the plan with the decisions
+   block, contracts, Phase 0 file list, lane map, smoke steps and verification matrix, and runs
+   `/ui-triage` (and `/ux-design` when substantive, which has the product owner critique its design
+   and mocks), then `/product-owner review` of the plan from the user's side.
+
+   **GATE 1.** Present the summary, **the contracts in full**, the lane map, the verification matrix,
+   the design's acceptance checklist, and from the product owner: the simplifications, every decision
+   it took for review, and its open questions. Get approval (ExitPlanMode if plan mode is active,
    otherwise ask). Incorporate changes and re-confirm. **Do not proceed until approved.** Every later
    decision the user makes goes into the plan's decisions block, dated.
 
-3. **Branch** — a fresh worktree off the base branch, the repo's way (a helper script if it has one).
+4. **Branch** — a fresh worktree off the base branch, the repo's way (a helper script if it has one).
    Never reuse a branch. Start the **run manifest** in the scratchpad (`<scratchpad>/factory/<slug>-run.md`
-   — never in the repo, even when the plan is): route, branch, baseline, plan, UI-triage verdict and design path,
+   — never in the repo, even when the plan is): route, branch, baseline, product brief, plan, UI-triage verdict and design path,
    then append the workflow run id and args file, each review round's verdict, the dispositions
    ledger, the verify verdicts and the evidence links. It is what makes a resume possible without
-   archaeology.
+   archaeology. Then, in the worktree, `/product-owner record <brief>` writes the decisions approved
+   at Gate 1 into the repo's decision log and PRD, dated and attributed, so they ship with the feature.
 
-4. **Execute** → `/factory-execute`. Phase 0 contracts, parallel lanes, integration bottom-up one
+5. **Execute** → `/factory-execute`. Phase 0 contracts, parallel lanes, integration bottom-up one
    layer at a time (each stage's integration tests after its merge, fixed at the stage that failed).
    Pass the plan's Shared files that another plan owns as `foreignOwned`, and its rolling merge-ins as
    `laneMergeIn`. Not green → read `stopped`, decide, resume.
 
-5. **Whole-diff review + fix** → `/factory-fix`. The lane reviews each saw one lane; this catches what
+6. **Whole-diff review + fix** → `/factory-fix`. The lane reviews each saw one lane; this catches what
    only shows across them (a field dropped between two layers that are each correct, a wire name
    spelled differently). Correctness + architecture + tests, plus `/ux-review --live` when UI triage
    said substantive. Fresh reviewers, to PASS or the cap.
 
-6. **Stress — mandatory for anything with a queue, an external API or a user-facing flow** (and
+7. **Stress — mandatory for anything with a queue, an external API or a user-facing flow** (and
    for risky dates or permissions); optional otherwise. Real-stack smoke and stress found the second
    tier of serious bugs in the overnight run, so this is where saved test effort goes. Hunt the bugs
    nobody listed: `/qa <branch>` if the qa plugin is installed, and/or 2–3 parallel agents each
@@ -111,10 +121,10 @@ State the route and the one-line reason in the run manifest. Between `single-uni
    per-run folder named for the branch, never at a shared name. They report; they do not fix. Confirmed in-scope bugs are fixed with a regression
    test, then **back through `/factory-fix`** so fresh reviewers see the fixes; the rest are reported.
 
-7. **Ship** → `/factory-ship`. Commit, push, open the PR, CI to green. Do not merge. No local full run
+8. **Ship** → `/factory-ship`. Commit, push, open the PR, CI to green. Do not merge. No local full run
    here when CI runs the suites.
 
-8. **Verify** → `/factory-verify`. Every line of the verification matrix clicked through in the real
+9. **Verify** → `/factory-verify`. Every line of the verification matrix clicked through in the real
    browser, a GIF per flow, the database cross-checked. Fails are fixed with a regression test proven
    to fail on the old code and re-verified live; then the conductor runs `/factory-fix` over those
    fixes (fresh reviewers), pushes, and re-checks CI. **CI's run on that last push is the feature's
@@ -125,10 +135,14 @@ State the route and the one-line reason in the run manifest. Between `single-uni
    **Before Gate 2, leave nothing behind**: `git worktree list` shows no lane worktrees (any the engine
    kept are named in the run manifest with the reason, and the user hears about them), no temporary
    evidence worktree, no browsers or dev servers the factory started, and every `QA-` row is gone.
+   Run `/product-owner record <brief> --branch <branch>` so the decision log is current and every
+   place a design or mock now lags the build is on the catch-up list; commit and push its doc edits
+   to the PR branch (docs only — no re-review needed).
 
    **GATE 2 — handoff.** The PR URL, what shipped, test counts against the baseline, review verdicts,
    the verify matrix with its counts (PASS / FAIL / PARTIAL / SKIPPED), what is not verified and why,
-   and where the evidence is, and any worktree still on disk. The factory does **not** merge.
+   and where the evidence is, any worktree still on disk, and the product owner's design catch-up
+   items and any decisions still marked for review. The factory does **not** merge.
 
 ## Route `bugfix`
 
@@ -151,12 +165,15 @@ State the route and the one-line reason in the run manifest. Between `single-uni
   whether PRs exist at all, whether Claude may write to the tracker, whether issue identifiers may
   appear in branches, commits or PRs. They win over every default here.
 - If a stage stalls or an agent cannot finish, **stop and report**; do not loop blindly.
-- Keep the living design docs current; that is part of the feature.
+- Keep the living design docs current; that is part of the feature. `/product-owner` owns the
+  decision log, the PRD and the design catch-up list; feedback that arrives mid-run goes through
+  `/product-owner backlog`, which flags anything that widens the feature in flight.
 
 ## The stages, standalone
 
 | Skill | Does | Edits? |
 |---|---|---|
+| `/product-owner` | Shape the PRD with the human, simplify, review plan and design from the user's side, own decisions and backlog | docs only |
 | `/factory-plan` | Plan, contracts, lane map, verification matrix | no |
 | `/ui-triage` | none / trivial / substantive UI | no |
 | `/ux-design` | Design doc and acceptance checklist for real UI | no |

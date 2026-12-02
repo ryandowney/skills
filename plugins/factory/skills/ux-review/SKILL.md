@@ -1,6 +1,6 @@
 ---
 name: ux-review
-description: UX/UI review of a frontend diff — checks the built UI against the design doc's acceptance checklist and the app's existing components and styles (reuse, no nested dialogs, spacing in the app's scale, every state present), static checks first, then the screens rendered in Chrome at desktop and narrow widths. Report-only; emits blocker / should-fix / nit findings in the same shape as /factory-review so /factory-fix can consume them. Invoke as /ux-review [--design <design path>] [--live].
+description: UX/UI review of a frontend diff — checks the built UI against the design doc's acceptance checklist and the app's existing components and styles (reuse, no nested dialogs, spacing in the app's scale, every state present), static checks first, then the screens rendered in Chrome at desktop and narrow widths. Report-only; emits blocker / should-fix / nit findings in the same shape as /factory-review so /factory-fix can consume them. Invoke as /ux-review [--design <design path>] [--brief <product brief>] [--live].
 ---
 
 # ux-review — does the UI look and behave like the rest of the app?
@@ -12,7 +12,9 @@ the UI.
 
 The frontend part of the branch diff (merge-base with the base branch) plus uncommitted changes. No
 frontend files changed → `UX-REVIEW: PASS (no frontend changes)` and stop. Inputs: `--design` (the
-`/ux-design` doc — without one, review against the UI kit doc and golden screens and say so).
+`/ux-design` doc — without one, review against the UI kit doc and golden screens and say so), and
+`--brief` (the `/product-owner` product brief, when there is one: its states and exact copy are
+checked wherever the design is silent).
 
 ## Pass 1 — static checks (always, first)
 
@@ -28,6 +30,9 @@ Turn hits **inside the diff** into findings:
 - Spec copy not used where the spec gives exact wording → should-fix.
 - Animation without a reduced-motion path → nit, should-fix if it is large.
 - Every acceptance-checklist item: ✅ / ❌ with `file:line` evidence.
+- With a brief: a state it lists for a touched surface that is missing, or UI the brief names as a
+  non-goal → should-fix. Where the build departs from the design or mocks on purpose, list it under
+  **Design catch-up** (not a finding) so `/product-owner record` can bring the design up to date.
 
 ## Pass 2 — live render (`--live`, or when the factory passes it)
 
