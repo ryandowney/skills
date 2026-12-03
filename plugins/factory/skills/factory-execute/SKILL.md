@@ -137,6 +137,7 @@ happen, and it goes when the PR merges.
      guardTests: [{ when: ["<path globs>"], cmd: "<always-run test for indirect breakage>" }],  // the plan's Guard tests
      worktreeCmd: "<the repo's worktree helper, with {path} {branch} {start}>",
      teardownCmd: "<how to remove one, with {path} {name} — default git worktree remove {path}>",
+     laneRoot: "<optional: a folder for the lane worktrees when the session may only write inside its own worktree, e.g. {repoDir}/.claude/worktrees (git-ignored); default is beside the feature worktree>",
      laneSetupNote: "<per-worktree setup, e.g. copy app/.env>",
      gitTrailer: "<the commit trailer lines this session requires>",
      repoRules: "<repo-specific hard rules>",

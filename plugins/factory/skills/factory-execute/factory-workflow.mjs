@@ -33,6 +33,9 @@ export const meta = {
 //                   git worktree add {path} -b {branch} {start}. Repos with a helper (port slots, node_modules) pass it.
 //   teardownCmd:    how to remove one lane worktree, same placeholders. Default: git worktree remove {path}. Repos whose
 //                   helper claims something per worktree (a port slot, a database) pass the command that releases it.
+//   laneRoot:       optional absolute folder for the lane worktrees (<laneRoot>/<feature folder>-lane-<key>). Default:
+//                   beside the feature worktree (<repoDir>-lane-<key>). Pass it when the session may only write inside
+//                   its own worktree: a git-ignored folder there, e.g. <repoDir>/.claude/worktrees.
 //   laneSetupNote:  extra per-lane setup the repo needs (copy .env, etc.)
 //   houseRules:     one paragraph naming the repo's rule files; default points at AGENTS.md / CLAUDE.md
 //   gitTrailer:     the commit trailer lines this session requires (verbatim)
@@ -371,7 +374,10 @@ log(`Contracts committed: ${contracts.commit}`)
 
 // ---- Lane worktrees -------------------------------------------------------------
 phase('Lanes setup')
-const wt = l => `${repoDir}-lane-${l.key}`
+// Lane worktrees sit beside the feature worktree by default. A session confined to its own worktree cannot create
+// siblings, so `laneRoot` puts them in a folder it may write to (inside the feature worktree, in an ignored folder).
+const LANE_ROOT = A.laneRoot ? String(A.laneRoot).replace(/\/+$/, '') : ''
+const wt = l => LANE_ROOT ? `${LANE_ROOT}/${repoDir.split('/').filter(Boolean).pop()}-lane-${l.key}` : `${repoDir}-lane-${l.key}`
 const br = l => `${featureBranch}-lane-${l.key}`
 
 // Lane worktrees are scaffolding: once a lane's work is in the feature branch, its worktree and branch go. Nothing is
