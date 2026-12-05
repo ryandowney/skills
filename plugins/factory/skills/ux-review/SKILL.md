@@ -31,8 +31,10 @@ Turn hits **inside the diff** into findings:
 - Animation without a reduced-motion path → nit, should-fix if it is large.
 - Every acceptance-checklist item: ✅ / ❌ with `file:line` evidence.
 - With a brief: a state it lists for a touched surface that is missing, or UI the brief names as a
-  non-goal → should-fix. Where the build departs from the design or mocks on purpose, list it under
-  **Design catch-up** (not a finding) so `/product-owner record` can bring the design up to date.
+  non-goal → should-fix. Always find and read the feature's mocks (even when none were passed). A
+  departure from a mock that follows a recorded decision or an accepted simplification goes under
+  **Design catch-up** (not a finding) so `/product-owner record` can bring the design up to date; a
+  departure with neither → should-fix.
 
 ## Pass 2 — live render (`--live`, or when the factory passes it)
 

@@ -120,6 +120,20 @@ the part a passing build hides.
 Run in a **fresh subagent** that did not write what it reviews. Hand it the document, the brief or
 PRD, and the existing screens most like the feature; nothing about how the document came to be.
 
+**Always look for the mocks, whether or not `--mocks` names any.** Every review, of a plan as much as
+of a design, first finds every mock that draws the feature's screens and states (§1's search: design
+canvases such as `*.dc.html` and the code that generates them, image mocks, `*.fig` links, frames
+named for the feature or its screens) and reads them, including the frames they import. A review that
+found no mock says where it looked. Then:
+- **Mocks win where the human has not decided otherwise.** Each place the plan or design differs from
+  a mock is a finding: either it follows a recorded decision (cite it; the mock goes on the design
+  catch-up list), or it is a named simplification the human accepted, or it is a **should-fix** to
+  match the mock. A drop, an addition or a different default that is none of these is never silent.
+- Mocks decide function: what is on the screen, its states, its words, its defaults and its order. The
+  app's current components decide look unless the human says otherwise.
+- A mock that contradicts another mock, or a decision that came after it, is an open question for the
+  human, with the mock's answer recommended unless a decision says otherwise.
+
 **A plan** (before Gate 1):
 - Does it deliver every story's acceptance criteria? Map each criterion to the plan section or
   verification-matrix line that delivers it; a criterion with no line is a finding.

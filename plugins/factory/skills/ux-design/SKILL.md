@@ -23,6 +23,12 @@ first, invent last. The design doc is read by the human at Gate 1, the frontend 
   from a future redesign. Unless told to adopt the new look, build with the app's current components
   and styles, and use the mockups only for what is on the screen, in what order, doing what. Ask at
   Gate 1 if it is unclear, and record the answer in the design.
+- **Find every mock first, every time.** Search the repo for mocks of the feature's screens and states
+  (design canvases such as `*.dc.html` and the code that generates them, image mocks, `*.fig` links)
+  and read them, including imported frames. Where the human has not decided otherwise, the design
+  matches the mocks' function (contents, states, words, defaults, order); every departure is named in
+  the design as a decision, a simplification the human accepted, or a Gate 1 question. List the mocks
+  read, or where you looked when there are none.
 - **Required reading, every time:**
   1. The repo's UI kit or design-system doc, if there is one (look for `docs/ui-kit.md`,
      `*/docs/*design*`, a component catalog, `app/CLAUDE.md`). Note what it says is dead or banned.

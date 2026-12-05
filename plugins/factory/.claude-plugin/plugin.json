@@ -1,5 +1,5 @@
 {
   "name": "factory",
   "description": "Software-factory suite: /factory conducts product-owner shaping → plan (with UI triage, UX design and a product review) → contracts as code → parallel lanes → integration → review/fix → PR → browser verification with GIF evidence; routes for bug fixes too. Plus a product-owner persona (PRDs, simplification, plan and design critique, decision log and backlog) and standalone test-review, test-write, ux-review, system-review and architecture-review. Two human gates: approve the plan; review and merge.",
-  "version": "0.7.1"
+  "version": "0.7.2"
 }

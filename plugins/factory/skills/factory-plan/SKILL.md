@@ -145,7 +145,8 @@ The most important outputs are not the file list:
    conductor can record them and hand them to `/factory-fix`.
 
    **Product review.** On `full` (and whenever there is a brief), run
-   `/product-owner review <plan path> --brief <brief> [--delegated]` in a fresh subagent. Apply its
+   `/product-owner review <plan path> --mocks <every mock of the feature's screens> --brief <brief> [--delegated]`
+   in a fresh subagent (find the mocks first; the reviewer also searches for any you missed). Apply its
    blocker and should-fix changes to the plan yourself — they are concrete edits, not opinions —
    unless one conflicts with a contract or a house rule; then keep the plan and carry the finding to
    Gate 1 with the reason. Its open questions join the plan's Gate 1 list. One round; a second
