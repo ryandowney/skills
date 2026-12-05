@@ -1,6 +1,6 @@
 ---
 name: factory-review
-description: Run all three reviews over a diff in one pass — correctness (bugs), architecture-review (house rules), and test-review (do the tests prove the intended behaviour), plus ux-review when real UI changed — then consolidate, dedupe, adversarially verify each finding, and emit one ranked report with a PASS / CHANGES REQUESTED verdict. Report-only; makes no edits. Use to review a branch or uncommitted work without running the whole factory.
+description: Run all three reviews over a diff in one pass — correctness (bugs), architecture-review (house rules), and test-review (do the tests prove the intended behaviour), plus ux-review when real UI changed and appsec-review when the diff has security surface — then consolidate, dedupe, adversarially verify each finding, and emit one ranked report with a PASS / CHANGES REQUESTED verdict. Report-only; makes no edits. Use to review a branch or uncommitted work without running the whole factory.
 ---
 
 # factory-review — all three reviews, one verified report
@@ -13,6 +13,7 @@ the others:
 | **Correctness** | Bugs, logic, security, edge cases | Code that is correct and breaks every house rule |
 | **Architecture** | Layering, conventions, `AGENTS.md`/`CLAUDE.md` rules | Code that follows every rule and is wrong |
 | **Test** | Tests that cannot fail, or test the wrong intent | *Everything*, once the suite is green and trusted |
+| **Security** *(when the diff has security surface)* | What a hostile caller can make it do: another tenant's ids, a lower role, secrets in logs, injection, hostile input | Code that works for every honest caller |
 
 The third is the one usually skipped, and it is the one that decides whether the other two mattered.
 A green suite that asserts the wrong feature makes every future review lazier, because "the tests
@@ -67,6 +68,16 @@ findings before §3 — consolidation happens there, in this orchestrator, never
    spacing in the app's scale, every state present, the design's acceptance checklist. Its
    blocker / should-fix findings join the consolidation below like any other.
 
+5. **Security (when the diff has security surface).** `/appsec-review <scope> [--plan <path>]
+   [--live <local base URL>]`. Decide by a quick look at the changed paths, not by judgment of the
+   feature: it runs when the diff adds or changes an entry point (route, message or webhook handler,
+   job), anything that decides identity, role, tenancy or permission, a secret or config key, an
+   outbound call, a parser of untrusted input, a file upload or download, raw SQL or a search
+   pattern, HTML rendering of user or third-party text, CORS / CSP / headers, or a dependency. When
+   in doubt, run it; when it finds no surface it says so in one line. Inside `/factory-fix` it runs
+   in every round that touches those paths, so a fix is re-checked by fresh eyes like any other.
+   Correctness keeps its failure-mode hunt; the two overlap on hostile input, and §3 dedupes.
+
 ---
 
 ## 3. Consolidate
@@ -103,7 +114,8 @@ Ranked most-severe first, each with `file:line`, severity, the defect in one lin
 fix. `ReportFindings` if available, else markdown.
 
 Lead with the **contract-coverage and mutation tables** from `/test-review` — they are evidence
-rather than opinion, and they are the part a human can check in ten seconds.
+rather than opinion, and they are the part a human can check in ten seconds. When
+`/appsec-review` ran, its attack-surface table follows them.
 
 Severity:
 - **blocker** — breaks layering, data integrity, an auth boundary or the migration rule; or a

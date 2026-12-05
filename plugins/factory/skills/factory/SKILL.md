@@ -107,7 +107,13 @@ State the route and the one-line reason in the run manifest. Between `single-uni
 6. **Whole-diff review + fix** → `/factory-fix`. The lane reviews each saw one lane; this catches what
    only shows across them (a field dropped between two layers that are each correct, a wire name
    spelled differently). Correctness + architecture + tests, plus `/ux-review --live` when UI triage
-   said substantive. Fresh reviewers, to PASS or the cap.
+   said substantive and `/appsec-review` when the diff has security surface (the plan's Security
+   surface section is not "none"). Fresh reviewers, to PASS or the cap.
+
+   Security review sits here, not at the end of the pipeline: here its findings are fixed and
+   re-reviewed by fresh eyes inside the same loop, and the stress pass and the browser verify then
+   run against the fixed code. A security pass after verify would find the same things later and
+   send the work back through review, stress and verify again.
 
 7. **Stress — mandatory for anything with a queue, an external API or a user-facing flow** (and
    for risky dates or permissions); optional otherwise. Real-stack smoke and stress found the second
@@ -161,6 +167,13 @@ State the route and the one-line reason in the run manifest. Between `single-uni
 
 ## Notes
 
+- **Shell commands, for the conductor and every agent it briefs**: one git command per shell call,
+  run inside the worktree; never chain git with `&&` / `;` / `|`, never `cd <dir> && git` or
+  `git -C <dir>`, never git inside an inline script (`python -c`, a heredoc). Edit files with the
+  file tools, and pass a long commit message with `git commit -F <file>` written by the file tools.
+  Permission checks and worktree guards refuse compound commands they cannot verify, and every
+  refusal stalls an unattended run on a prompt. Say this in every subagent brief that commits.
+  GitHub API work (publishing evidence, comments) goes through a script file run as one command.
 - **Push and tracker conventions** live in `AGENTS.md` / `CLAUDE.md` and stored memory: base branch,
   whether PRs exist at all, whether Claude may write to the tracker, whether issue identifiers may
   appear in branches, commits or PRs. They win over every default here.
@@ -181,6 +194,7 @@ State the route and the one-line reason in the run manifest. Between `single-uni
 | `/factory-review` | Correctness + architecture + tests (+ UX), one verdict | no |
 | `/ux-review` | UI against the design and the app's look | no |
 | `/architecture-review` | House rules only | no |
+| `/appsec-review` | A diff from an attacker's side: tenancy, roles, secrets, injection, hostile input | no |
 | `/test-review` | Adversarial: do the tests prove intent? | no |
 | `/test-write` | Tests written from a contract | yes |
 | `/factory-fix` | Review → fix → re-review loop | yes |

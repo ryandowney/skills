@@ -134,6 +134,13 @@ The most important outputs are not the file list:
      counts and badges that must agree, narrow width, keyboard, motion. `/factory-verify` clicks
      through exactly this list at the end. For a bug fix: the reproduction, the fixed behaviour, and
      the neighbouring paths the fix could disturb.
+   - **Security surface** — every new or changed entry point (route, message or webhook handler,
+     job) with who may call it, every id it accepts and how the handler proves that id is the
+     caller's tenant's, the untrusted input it parses (and its size limit), every secret and config
+     key it reads (and what happens when one is missing), and every outbound call (host, credential,
+     timeout, answer-size bound). Each threat maps to a `NEVER` line in a handler contract or a test
+     in the budget. "None" is a valid answer for a change with no new surface. `/appsec-review`
+     holds the build to this section; Gate 1 shows it.
    - **House-rule checkpoints** — where the repo's rules bite for this change.
    - **Docs** — what changes in the living design docs.
    - **Risks & rollout** — deploy blast radius, migration safety on live data, sequencing.

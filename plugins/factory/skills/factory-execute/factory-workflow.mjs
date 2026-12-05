@@ -133,6 +133,12 @@ Git: status, diff, log, rev-parse, add, commit, checkout -- <file>; merge and wo
 NEVER bare \`git stash\` (the stash is shared across worktrees — use a WIP commit), never reset --hard, never push,
 never open a PR, never write to an issue tracker.
 ${A.repoRules || ''}
+Shell: ONE git command per shell call, run from inside your own worktree. Never chain git with \`&&\`, \`;\` or \`|\`,
+never \`cd <dir> && git …\` or \`git -C <dir>\`, never wrap git in a loop, a subshell or an inline script
+(\`python -c\`, \`node -e\`, a heredoc that runs git). Edit files with your file tools, not with an inline
+interpreter. Write a long commit message to a file in the scratchpad with your file tools and pass it with
+\`git commit -F <file>\`. Why: permission checks and worktree guards refuse compound commands they cannot verify,
+and an unattended run then stalls on a prompt no one is there to answer.
 Commit messages: one plain-language sentence saying what changed${A.gitTrailer ? `, ending with exactly:\n${A.gitTrailer}` : '.'}
 ${KNOWN ? `These tests were red on the baseline for a machine reason, not the code — set them aside and say so:\n${KNOWN}` : ''}`
 

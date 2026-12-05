@@ -186,27 +186,18 @@ see. Those rules win over this section.
 stays local.
 
 **GitHub (PR and, when the work has one, its issue).** Comments cannot take uploads through the API,
-so GIFs go on an orphan evidence branch in the same repo, never on the feature branch (needs git ≥ 2.42):
+so GIFs go on an orphan evidence branch in the same repo, never on the feature branch. Publish
+through the GitHub API with the script beside this skill, as one command (no local worktree, no
+compound git, so a session confined to its worktree can run it):
 
 ```bash
-set -euo pipefail
-EV=factory-evidence; T="$(mktemp -d)/ev"; SRC="<evidence dir>"
-if git fetch -q origin "+refs/heads/$EV:refs/remotes/origin/$EV" 2>/dev/null; then
-  git worktree add -q --detach "$T" "origin/$EV"          # detached: never fights another worktree for the branch
-else
-  git worktree add -q --orphan -b "$EV-$SLUG" "$T"        # first ever publish
-fi
-trap 'git worktree remove --force "$T"; git branch -D "$EV-$SLUG" 2>/dev/null || true' EXIT
-mkdir -p "$T/$SLUG"
-cp "$SRC/README.md" "$SRC/matrix.md" "$T/$SLUG/"
-for d in gifs screens; do [ -d "$SRC/$d" ] && cp -R "$SRC/$d" "$T/$SLUG/"; done
-git -C "$T" add "$SLUG"
-git -C "$T" commit -qm "Verification evidence for $BRANCH [skip ci]"
-for i in 1 2 3; do                                       # another branch may have published meanwhile
-  git -C "$T" push -q origin "HEAD:refs/heads/$EV" && break
-  git -C "$T" pull -q --rebase origin "$EV"
-done
+python3 ${CLAUDE_PLUGIN_ROOT}/skills/factory-verify/publish-evidence.py "<evidence dir>" "$SLUG" "$BRANCH"
 ```
+
+It commits `README.md`, `matrix.md`, `gifs/` and `screens/` under `<SLUG>/` on `factory-evidence`
+(creating the branch on first use), retries if another branch published meanwhile, and prints the
+commit sha. Write the PR comment's body to a file with the file tools and post it with
+`gh pr comment <n> --body-file <file>`.
 
 Embed each GIF as `![NN flow](https://github.com/<owner>/<repo>/blob/factory-evidence/<SLUG>/gifs/NN-flow.gif?raw=true)`
 in a comment (`gh pr comment`, `gh issue comment`) holding the README table. The images render only

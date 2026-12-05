@@ -6,7 +6,7 @@ distributed as a plugin marketplace.
 | Plugin | What it gives you |
 |---|---|
 | `flow` | `/flow [base-ref]` — service-level diff review: call trees + Mermaid sequence diagrams through the layers, payload drill-down, every edge cited to `file:line` |
-| `factory` | `/factory <spec>` — spec → product shaping → plan → build → review → fix → PR, with two human gates; plus standalone `/product-owner` (shape PRDs with you, simplify, critique plans and designs, keep the decision log and backlog), `/factory-plan`, `/factory-execute`, `/factory-review`, `/factory-fix`, `/factory-ship`, `/test-review`, `/test-write`, `/system-review`, `/architecture-review`, `/ui-triage`, `/ux-design`, `/ux-review`, `/factory-verify` |
+| `factory` | `/factory <spec>` — spec → product shaping → plan → build → review → fix → PR, with two human gates; plus standalone `/product-owner` (shape PRDs with you, simplify, critique plans and designs, keep the decision log and backlog), `/factory-plan`, `/factory-execute`, `/factory-review`, `/factory-fix`, `/factory-ship`, `/test-review`, `/test-write`, `/system-review`, `/architecture-review`, `/appsec-review`, `/ui-triage`, `/ux-design`, `/ux-review`, `/factory-verify` |
 
 The skills assume the conventions of the layered template (Clients → Managers → Engines →
 Accessors → Utilities, convention-dispatched handlers, a `CLAUDE.md` contract). They resolve the
