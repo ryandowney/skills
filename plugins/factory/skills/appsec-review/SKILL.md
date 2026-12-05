@@ -48,10 +48,11 @@ A diff with none of these has no security surface: say so in one line and return
 
 For every row, try the attacks that apply and keep only what survives a read of the real code.
 
-- **Authorization and tenancy.** As a lower role (Member, a deactivated or uninvited user, no
-  token, a machine token on a human route): is it refused, by the gate production runs, before any
-  work or outbound call? As an admin of **another tenant**: can any id in the request (a row, a
-  parent, a child list, a team, a file) name something outside the caller's tenant, and does the
+- **Authorization and ownership.** As a lower role (the app's least-privileged role, a disabled or
+  not-yet-activated account, no token, a machine token on a human route): is it refused, by the gate
+  production runs, before any work or outbound call? As **another user**, or an admin of **another
+  tenant** (organisation, workspace, account) when the app has them: can any id in the request (a
+  row, a parent, a child list, a group, a file) name something the caller does not own, and does the
   response or the error text leak that it exists? Does a list endpoint filter by tenant in the query
   itself? Is every refusal fail-closed (an exception, an unknown value or a missing config denies)?
 - **Injection.** SQL built by concatenation or interpolation; `LIKE` / `ILIKE` patterns from typed
