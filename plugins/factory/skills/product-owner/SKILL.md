@@ -117,7 +117,7 @@ the part a passing build hides.
 
 ## 4. Review — the user's side of a plan, a design or a mock
 
-Run in a **fresh subagent** that did not write what it reviews. Hand it the document, the brief or
+Run in a **fresh `opus` subagent** that did not write what it reviews. Hand it the document, the brief or
 PRD, and the existing screens most like the feature; nothing about how the document came to be.
 
 **Always look for the mocks, whether or not `--mocks` names any.** Every review, of a plan as much as

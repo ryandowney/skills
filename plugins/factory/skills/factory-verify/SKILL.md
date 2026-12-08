@@ -82,7 +82,8 @@ It does what the Chrome extension cannot: a true 390 px width, reduced motion sw
 never a paused background tab, and a video of every flow. Use the Chrome extension (below) only when the
 repo has no Playwright, when Playwright cannot sign in, or for a quick exploratory look.
 
-**Delegate the click-through to one subagent** with the matrix, the environment notes and the rules
+**Delegate the click-through to one subagent** (`model: "sonnet"`: it drives scripts and reports, the
+verdicts are checked against the matrix) with the matrix, the environment notes and the rules
 below, so thousands of lines of page output stay out of the orchestrator's context. It returns the
 verdict table; it changes no code.
 

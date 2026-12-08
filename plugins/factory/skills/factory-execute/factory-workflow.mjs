@@ -42,8 +42,8 @@ export const meta = {
 //   repoRules:      extra hard rules (e.g. "no issue-tracker ids in commits")
 //   foreignOwned:   optional [paths] — files a SIBLING plan owns (the plan's "Shared files" section). No lane may claim
 //                   one; decompose stops if a lane does. Lanes build against the owner's contract or a stub.
-//   strongModel:    model for Phase 0 contracts. Omit to inherit the session model.
-//   reviewModel:    model for lane review, re-review and integration. Default: strongModel (so the session model).
+//   strongModel:    model for Phase 0 contracts. Default 'opus'.
+//   reviewModel:    model for lane review, re-review and integration. Default: strongModel (so 'opus').
 //   laneReviewModel: model for the lane review's reading pass only. Default: reviewModel. A cheaper one is an experiment
 //                   to measure: the high-risk mutation checks and the whole-diff review stay on reviewModel regardless.
 //   buildModel:     model for build, tests and fixes. Default 'sonnet'.
@@ -84,11 +84,12 @@ for (const k of ['planPath', 'repoDir', 'featureBranch']) {
   if (!A[k]) throw new Error(`factory-execute: ${k} is required`)
 }
 const { planPath, repoDir, featureBranch } = A
-// Model tiers. Nothing defaults to a named strong model: the session model is the strong tier unless an arg names one.
+// Model tiers. Every tier names its model: an agent with none gets the session's default subagent model, which
+// may be set cheaper than the judgment steps need, so the strong tier defaults to 'opus' rather than inheriting.
 // Judgment (contracts, review, integration) stays strong; writing code goes to buildModel; steps that only copy text
 // or run a fixed command list (extraction, worktrees, teardown) go to a cheap model at low effort — they were the
 // easiest tokens to save and nothing in them needs judgment.
-const STRONG = A.strongModel ? { model: A.strongModel } : {}
+const STRONG = { model: A.strongModel || 'opus' }
 const REVIEWM = A.reviewModel ? { model: A.reviewModel } : STRONG
 const LANE_REVIEW = A.laneReviewModel ? { model: A.laneReviewModel } : REVIEWM
 // A cheaper lane reviewer reads and reports only; the high-risk mutations then run as a second pass on reviewModel,

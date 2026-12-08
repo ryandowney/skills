@@ -5,7 +5,7 @@ description: UX/UI review of a frontend diff — checks the built UI against the
 
 # ux-review — does the UI look and behave like the rest of the app?
 
-Report-only; the fix loop belongs to `/factory-fix`. Run it in a fresh subagent that did not build
+Report-only; the fix loop belongs to `/factory-fix`. Run it in a fresh `opus` subagent that did not build
 the UI.
 
 ## Scope

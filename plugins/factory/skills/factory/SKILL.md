@@ -16,11 +16,15 @@ product brief, plan, branch, baseline, run manifest — and passes it along.
 **Repo:** resolve, never hardcode: `REPO=$(git rev-parse --show-toplevel)`. Build, test, run and
 worktree commands come from `AGENTS.md` / `CLAUDE.md`; when they disagree with a default here, they win.
 
-**Models:** planning, Phase 0 contracts, every review, integration and orchestration → the session
-model (no stage names a stronger one unless the caller passes it). Building, test writing and fixes →
-**Sonnet**. Mechanical steps — extracting the lane map, writing lane briefs, creating and tearing down
-worktrees, running the full suites, watching CI — → **Haiku** at low effort: they copy text or run a fixed command list, and
-judgment spent there buys nothing. `/factory-execute` exposes each tier as an arg.
+**Models:** planning, Phase 0 contracts, every review, integration and orchestration → **Opus**.
+Building, test writing and fixes → **Sonnet**. Mechanical steps — extracting the lane map, writing lane
+briefs, creating and tearing down worktrees, running the full suites, watching CI — → **Haiku** at low
+effort: they copy text or run a fixed command list, and judgment spent there buys nothing.
+`/factory-execute` exposes each tier as an arg. **Every agent this skill or a stage skill spawns names
+its model** (`model: "opus" | "sonnet" | "haiku"` on the `Agent` call, or the tier in the workflow):
+an unnamed agent gets the session's default subagent model, which may be cheaper (or dearer) than the
+tier it needs. That holds for work the conductor launches itself outside `/factory-execute` too — a
+build, fix or test-hardening lane it spawns directly is a `sonnet` agent, never an unnamed one.
 
 **Tokens:** spend them where they find defects. Every agent reads only what its job needs (lane
 agents read a per-lane brief, not the whole plan, and every agent reads files by section after a

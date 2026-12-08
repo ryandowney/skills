@@ -144,11 +144,11 @@ happen, and it goes when the PR merges.
      foreignOwned: ["<every path the plan's Shared files section gives to ANOTHER plan>"],
      laneMergeIn: { "<upper lane>": ["<lower lane>"] } } })    // optional; stages and budgets come from the plan
    ```
-   Models, by tier — no tier names a strong model unless you pass one:
+   Models, by tier — every tier names its model, so none falls back to the session's default subagent model:
 
    | Tier | Arg (default) | Runs |
    |---|---|---|
-   | strong | `strongModel` (the session model) | Phase 0 contracts |
+   | strong | `strongModel` (`opus`) | Phase 0 contracts |
    | review | `reviewModel` (= `strongModel`) | lane review, re-review, the high-risk mutations, integration |
    | lane review | `laneReviewModel` (= `reviewModel`) | the lane review's reading pass only — see below |
    | build | `buildModel` (`sonnet`) | build, tests, fixes |

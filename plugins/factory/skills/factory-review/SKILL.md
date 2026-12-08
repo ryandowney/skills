@@ -38,7 +38,8 @@ that was red already is not this diff's finding.
 
 Run them in parallel — they are complementary, not redundant.
 
-**Isolation is mandatory, not implied.** Each review runs in a **fresh subagent** that has not
+**Isolation is mandatory, not implied.** Each review runs in a **fresh subagent** (`model: "opus"`,
+or the caller's `reviewModel`; never unnamed, never cheaper) that has not
 edited this branch and carries none of the conversation that produced the code — a context that
 wrote (or fixed) any of the diff would be reviewing its own reasoning. Hand each reviewer exactly
 three things: the diff scope (refs), the plan path when one exists (the statement of intent), and

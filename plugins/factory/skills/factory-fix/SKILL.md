@@ -21,10 +21,10 @@ something needs a decision, not another attempt.
 
 3. **Fix** every confirmed **blocker** and **should-fix** (skip nits unless trivial):
 
-   - Small set → edit directly. Large and independent → parallel Sonnet fix agents, one per finding
-     or per file, each given the finding, the fix, and only the house-rule passages for that file.
-     Reviewers in step 1 run on the review tier (`reviewModel` when the caller set one, else the
-     session model) — never a cheaper one.
+   - Small set → edit directly. Large and independent → parallel Sonnet fix agents (`model:
+     "sonnet"`), one per finding or per file, each given the finding, the fix, and only the
+     house-rule passages for that file. Reviewers in step 1 run on the review tier (`reviewModel`
+     when the caller set one, else `opus`) — never a cheaper one, and never unnamed.
    - **Decide the fixes yourself.** Hand agents exact resolutions; do not delegate design.
    - **Only fix what this diff owns.** A finding that turns out to be pre-existing gets dropped, not
      fixed — fixing it widens the diff and muddies the change.

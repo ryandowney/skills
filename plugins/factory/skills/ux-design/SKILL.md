@@ -61,7 +61,7 @@ first, invent last. The design doc is read by the human at Gate 1, the frontend 
 8. **Accessibility**: focus into dialogs and back out, Esc closes, labelled controls, keyboard paths.
 9. **Product critique.** Once the draft (and any mocks it produced or relies on) exists, run
    `/product-owner review <design path> --mocks <paths> [--brief <brief>] [--delegated]` in a fresh
-   subagent. Apply its blocker and should-fix changes — flow, consistency, copy, states,
+   `opus` subagent. Apply its blocker and should-fix changes — flow, consistency, copy, states,
    accessibility basics, UI that no job needs — unless one would break reuse of an existing
    component; then keep the design and carry the finding to Gate 1 with the reason. One round. Its
    open questions join the design's.

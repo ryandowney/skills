@@ -33,7 +33,7 @@ The most important outputs are not the file list:
    failures. Inside the factory the conductor's baseline is this run — do not repeat it.
    Mass-Inconclusive or mass-skipped DB tests mean Docker is down — not a pass.
 
-3. **Spawn the planner** on the strongest model at high effort (`Agent`, general-purpose). It reads
+3. **Spawn the planner** on Opus at high effort (`Agent`, general-purpose, `model: "opus"`). It reads
    `AGENTS.md` / `CLAUDE.md` and the relevant docs, greps the codebase to ground every claim, and
    writes the plan with these sections:
 
@@ -153,7 +153,7 @@ The most important outputs are not the file list:
 
    **Product review.** On `full` (and whenever there is a brief), run
    `/product-owner review <plan path> --mocks <every mock of the feature's screens> --brief <brief> [--delegated]`
-   in a fresh subagent (find the mocks first; the reviewer also searches for any you missed). Apply its
+   in a fresh `opus` subagent (find the mocks first; the reviewer also searches for any you missed). Apply its
    blocker and should-fix changes to the plan yourself — they are concrete edits, not opinions —
    unless one conflicts with a contract or a house rule; then keep the plan and carry the finding to
    Gate 1 with the reason. Its open questions join the plan's Gate 1 list. One round; a second
