@@ -143,12 +143,47 @@ State the route and the one-line reason in the run manifest. Between `single-uni
    evidence worktree, no browsers or dev servers the factory started, and every `QA-` row is gone.
    Run `/product-owner record <brief> --branch <branch>` so the decision log is current and every
    place a design or mock now lags the build is on the catch-up list; commit and push its doc edits
-   to the PR branch (docs only — no re-review needed).
+   to the PR branch (docs only — no re-review needed). In the same docs commit, append the run's
+   line to the test ledger (see "Measuring the tests" below).
 
    **GATE 2 — handoff.** The PR URL, what shipped, test counts against the baseline, review verdicts,
    the verify matrix with its counts (PASS / FAIL / PARTIAL / SKIPPED), what is not verified and why,
    and where the evidence is, any worktree still on disk, and the product owner's design catch-up
-   items and any decisions still marked for review. The factory does **not** merge.
+   items and any decisions still marked for review, and the run's test line (catches by cause,
+   bugs the tests missed, and the time the suites cost). The factory does **not** merge.
+
+## Measuring the tests
+
+Every run measures what its tests caught against what they cost, so the human can decide which
+tests earn their keep. Collect it as the run goes, in the run manifest:
+
+- **Caught by tests**: the `testCatches` from `/factory-execute` (lanes, integration stages,
+  integration), from every `/factory-fix` round and from `/factory-verify`'s fix rounds. Each is a red
+  test whose cause was found: `code` (it exposed a real defect), `test` (the code was right, the test
+  had to change) or `flaky`, with its level (unit, integration, e2e, convention, property, guard).
+- **Missed by tests**: bugs found another way, counted by where. Each confirmed blocker or
+  should-fix in the `code` area from the lane reviews and the whole-diff review, each confirmed
+  stress bug, each verify FAIL. For each, give the cheapest test level that should have caught it,
+  when there is one.
+- **Cost**: the seconds of the baseline full run, the integration full run and CI's run on the
+  final push (`gh run view` timings, or "CI off"); the tests added (count of new test cases) and
+  test lines added (`git diff --numstat` over the test paths).
+
+At the docs commit before Gate 2, append one JSON line to `docs/factory/test-catches.jsonl` in the
+repo (create it if missing):
+
+```json
+{"date":"YYYY-MM-DD","branch":"…","pr":123,"route":"full",
+ "caught":{"code":0,"test":0,"flaky":0},"caughtByLevel":{"unit":0,"integration":0,"convention":0},
+ "missed":{"review":0,"stress":0,"verify":0},"missedByLevel":{"unit":0,"integration":0,"e2e":0},
+ "cost":{"baselineSec":0,"integrationSec":0,"ciSec":null,"testsAdded":0,"testLinesAdded":0},
+ "items":[{"test":"…","level":"unit","cause":"code","what":"…"}]}
+```
+
+Put the counts in the PR body as a short "Test catches" section. Record honestly: zero catches is a
+result, not a failure. When the human asks what the tests are worth, sum the ledger: catches with
+cause `code` by level, against `test` and `flaky` (the upkeep), the missed bugs by level, and the
+time.
 
 ## Route `bugfix`
 
@@ -161,7 +196,8 @@ State the route and the one-line reason in the run manifest. Between `single-uni
 4. **Fix.** Commit, then prove the test fails with the old code put back (`/factory-verify` §5).
 5. **Review** → `/factory-fix` (correctness + tests; add architecture when the fix crosses layers).
 6. **Ship**, then `/factory-verify bug …`: the reproduction now behaves (an **after** GIF), plus the
-   neighbouring paths. Before and after are posted to the PR and the bug's issue. **Gate 2** as usual.
+   neighbouring paths. Before and after are posted to the PR and the bug's issue. **Gate 2** as usual,
+   with its test line. The bug itself counts as missed, with the level that should have seen it.
 
 ---
 

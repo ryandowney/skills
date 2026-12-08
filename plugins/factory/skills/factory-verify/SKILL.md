@@ -212,4 +212,7 @@ belongs to and where it lives, and leave the posting to the user.
 ## Output
 
 The verdict counts, the matrix table, the fixes made (each with its regression-test proof), what is
-not verified and why, the evidence directory, and the comment / attachment links.
+not verified and why, the evidence directory, and the comment / attachment links. Also the test
+catches from the fix rounds (red tests, existing before the fix, whose cause was found: `code`,
+`test` or `flaky`, with level and one line each). A browser fail is **not** a test catch: it
+counts as a bug the tests missed, listed with the test level that should have seen it.

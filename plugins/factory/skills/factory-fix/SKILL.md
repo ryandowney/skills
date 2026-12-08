@@ -51,6 +51,13 @@ something needs a decision, not another attempt.
      Playwright specs for the touched screens (`--only-changed=<base>` where supported).
    - UI findings from `/ux-review`: fix with the component or class it names, then re-render the
      screen to confirm.
+   - Record the round's **test catches**: every test that went red and whose cause was found, as `{ test, level
+   (unit | integration | e2e | convention | property | guard), cause, what }`. `cause` is `code`
+   (the test exposed a real defect), `test` (the code was right; the test was wrong, stale or
+   brittle and had to change) or `flaky` (passed on a re-run, nothing changed). Count a test that
+   existed before the run, or a contract test failing against finished code; never a reviewer's
+   deliberate mutation, a test that fails the same way on the base branch, or a regression test
+   written for a bug something else found. An empty list is a valid answer.
 
 5. **Update the dispositions ledger.** Every finding from this round gets an outcome recorded:
    `fixed`, `dropped (pre-existing)`, or `disputed (<reason>)`. The ledger is append-only across
@@ -69,7 +76,7 @@ something needs a decision, not another attempt.
 
 Per round: what was fixed and what changed. End with the final `/factory-review` verdict (**PASS**,
 or the residual **CHANGES REQUESTED** list if the cap was hit) and every file touched during the
-loop.
+loop. Then the test catches of every round, counted by cause and level, for the run manifest.
 
 ---
 

@@ -241,7 +241,10 @@ happen, and it goes when the PR merges.
 ## Output
 
 Per-lane status and finding counts, the mutation counts (killed · survived; the lines are in the status files), each
-integration stage's result and fix rounds, the integration test counts against the baseline, the smoke results, and which contract lines are covered and which are not. If not
+integration stage's result and fix rounds, the integration test counts against the baseline, the smoke results, and which contract lines are covered and which are not.
+Also the workflow's `testCatches` (every red test whose cause an agent found, by cause `code` / `test` / `flaky`
+and by level, with the first 40 items) and each suite's `seconds` in the full run: the conductor sums them across
+the run (see `/factory` "Measuring the tests"). If not
 green, say exactly what is red and hand the decision back — **do not loop blindly**.
 
 ## Notes

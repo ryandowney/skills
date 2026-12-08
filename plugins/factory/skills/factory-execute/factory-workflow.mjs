@@ -161,6 +161,14 @@ ${GUARDS.map(g => `- ${g.when.join(', ')} → ${g.cmd}`).join('\n')}` : ''}
 Test output never enters your context whole: mkdir -p ${RUN_DIR}/logs and run every test command as
 \`<cmd> > ${RUN_DIR}/logs/<label>.log 2>&1\`, then read only the summary and the failures (\`tail -n 40\`,
 \`grep -inE "fail|error" <log> | head -50\`). Report counts, failing test names and the log path, never pasted output.
+TEST CATCHES — this run measures what the tests are worth, so record honestly; an empty list is a valid answer.
+Whenever a test goes red and you find out why, add one item to testCatches: { test, level (unit | integration | e2e |
+convention | property | guard), cause, what }. cause is "code" when the test exposed a real defect in production code
+(fixed, or listed in failing), "test" when the code was right and the test was wrong, stale or brittle and had to
+change, "flaky" when it passed on a re-run with nothing changed. what is one line: the defect, or why the test was wrong.
+Count a test that already existed before this run, and a test written from the contract that fails against finished
+code. Never count a reviewer's deliberate mutation, a deferred stub failure, a test that fails the same way on the base
+branch, or a test you wrote and corrected before it ever ran against finished code.
 READ BY SECTION: grep (\`rg -n\`) for the symbol or heading first, then read only that range; never read a large file
 whole to find one thing.`
 
@@ -187,6 +195,13 @@ Your lane: ${l.key}. Your brief: ${brief(l)}.`
 
 // Result fields are capped. Lane results of 30–60 KB each landed in the orchestrator and the workflow result was
 // truncated at ~60 KB; the detail belongs in the lane status file, where the next agent reads it by pointer.
+// What a red test turned out to mean (the TEST CATCHES rule in TESTS): the measure of what the suite is worth.
+const CATCHES = { type: 'array', maxItems: 30, items: { type: 'object', required: ['test', 'level', 'cause', 'what'],
+  properties: { test: { type: 'string', maxLength: 200 },
+    level: { type: 'string', enum: ['unit', 'integration', 'e2e', 'convention', 'property', 'guard'] },
+    cause: { type: 'string', enum: ['code', 'test', 'flaky'], description: 'code: exposed a real defect; test: the test was wrong; flaky: passed on a re-run' },
+    what: { type: 'string', maxLength: 200 } } },
+  description: 'every red test whose cause you found this stage; see TEST CATCHES' }
 const STAGE = {
   type: 'object',
   required: ['status', 'summary'],
@@ -202,6 +217,7 @@ const STAGE = {
     issues: { type: 'array', maxItems: 12, items: { type: 'string', maxLength: 300 }, description: 'short items, one line each' },
     preexisting: { type: 'array', maxItems: 50, items: { type: 'string', maxLength: 200 },
       description: 'integration fixers only: tests still red that fail the same way on the base branch — noted, not fixed' },
+    testCatches: CATCHES,
   },
 }
 const REVIEW = {
@@ -259,7 +275,8 @@ const SUITES = {
   properties: {
     suites: { type: 'array', items: { type: 'object', required: ['cmd', 'passed', 'failed', 'log'],
       properties: { cmd: { type: 'string' }, passed: { type: 'integer' }, failed: { type: 'integer' },
-        skipped: { type: 'integer', description: 'skipped plus inconclusive' }, log: { type: 'string', description: 'the log file path' } } } },
+        skipped: { type: 'integer', description: 'skipped plus inconclusive' }, log: { type: 'string', description: 'the log file path' },
+        seconds: { type: 'integer', description: 'wall-clock seconds the command took (time it), for the cost side of the test measure' } } } },
     failing: { type: 'array', maxItems: 60, items: { type: 'string', maxLength: 200 }, description: 'failing test names, at most 60' },
     failingTotal: { type: 'integer' },
     infraDown: { type: 'boolean', description: 'a suite could not start, or a wave of Inconclusive / skipped DB tests (the container runtime is down)' },
@@ -593,11 +610,12 @@ ${ledger(l, 'tests')}`
 const finishLane = async ({ review, tested, built, merged }, l) => {
   // Lane results stay small: counts, not findings. The findings, notes and disputes are in the status file.
   let notes = ((built && built.issues) || []).length
+  const catches = [...((built && built.testCatches) || []), ...((tested && tested.testCatches) || [])]
   const deferred = (tested && tested.deferred) || []
   const tally = rv => rv ? { findings: (rv.findings || []).filter(f => f.severity !== 'nit').length,
     survived: (rv.mutations || []).filter(m => !m.killed).length, killed: (rv.mutations || []).filter(m => m.killed).length } : {}
   const mergedIn = (merged && merged.merged) || []
-  const stop = (summary, extra) => ({ status: 'blocked', summary: clip(summary), notes, deferred, mergedIn, ...extra })
+  const stop = (summary, extra) => ({ status: 'blocked', summary: clip(summary), notes, deferred, mergedIn, catches, ...extra })
   if (!built || built.status !== 'done') return stop(`build did not finish: ${built ? built.summary : 'no result'}`)
   if (!tested || tested.status !== 'done') return stop(`tests were not written: ${tested ? tested.summary : 'no result'}`)
   let rv = review
@@ -609,7 +627,7 @@ const finishLane = async ({ review, tested, built, merged }, l) => {
     const must = (rv.findings || []).filter(f => f.severity !== 'nit')
     const survivors = (rv.mutations || []).filter(m => !m.killed)
     if (rv.verdict === 'pass' && survivors.length === 0 && failing.length === 0) {
-      return { status: 'done', summary: round ? `clean after ${round} fix round(s)` : 'review passed; nothing to fix', notes, deferred, mergedIn, ...tally(rv) }
+      return { status: 'done', summary: round ? `clean after ${round} fix round(s)` : 'review passed; nothing to fix', notes, deferred, mergedIn, catches, ...tally(rv) }
     }
     // Out of re-reviews: never hand back a fix nobody has looked at.
     if (round > MAX_REVIEW) return stop('findings still open after the review cap — judge them', { ...tally(rv), failing: failing.length })
@@ -627,10 +645,11 @@ ${ledger(l, fixStage)}`,
       { label: `${l.key}: fix r${round + 1}`, phase: 'Fix', schema: STAGE, ...BUILD })
     if (!fix || fix.status !== 'done') return stop(`fix did not finish: ${fix ? fix.summary : 'no result'}`, tally(rv))
     notes += (fix.issues || []).length
+    catches.push(...(fix.testCatches || []))
     // A re-review costs a review-model pass: spend it where code changed to fix a blocker, a surviving mutation or
     // a failing contract test. Should-fix-only rounds are trusted to the whole-diff review in /factory-fix.
     const needsReview = must.some(f => f.severity === 'blocker') || survivors.length > 0 || failing.length > 0
-    if (!needsReview) return { status: 'done', summary: `fixed ${must.length} should-fix finding(s)`, notes, deferred, mergedIn, ...tally(rv) }
+    if (!needsReview) return { status: 'done', summary: `fixed ${must.length} should-fix finding(s)`, notes, deferred, mergedIn, catches, ...tally(rv) }
     failing = []
     const prev = rvStage
     rvStage = `review-${round + 1}`
@@ -669,9 +688,10 @@ ${ledger(l, 'build')}`,
 // The run's return value is what the orchestrator reads, so it carries status, counts and pointers only. The detail
 // (findings, builder notes, fixer disputes) is in each lane's status file: in the lane worktree while the lane is
 // unfinished, and copied to RUN_DIR/lanes/ by integration before .factory/ is removed.
+const catchCounts = cs => (cs || []).reduce((n, c) => ({ ...n, [c.cause]: (n[c.cause] || 0) + 1 }), { code: 0, test: 0, flaky: 0 })
 const compact = (x, l, where) => ({ lane: x.lane, status: x.status, summary: clip(x.summary, 300),
   branch: br(l), findings: x.findings || 0, mutations: { killed: x.killed || 0, survived: x.survived || 0 },
-  failing: x.failing || 0, deferred: (x.deferred || []).length, notes: x.notes || 0,
+  failing: x.failing || 0, deferred: (x.deferred || []).length, notes: x.notes || 0, testCatches: catchCounts(x.catches),
   ...((x.mergedIn || []).length ? { mergedIn: x.mergedIn } : {}),
   statusFile: where === 'run' ? `${RUN_DIR}/lanes/${l.key}.json` : `${wt(l)}/${statusFile(l)}` })
 const lanes = D.lanes.map((l, i) => ({ lane: l.key, ...(results[i] || { status: 'blocked', summary: 'lane returned nothing' }) }))
@@ -695,6 +715,7 @@ const EXCUSED = new Set((A.knownFailures || []).map(k => k.test))
 // below, and it is fixed there, on the review model, before anything is built on top of it.
 phase('Integrate')
 const stageRuns = []
+const stageCatches = []
 const mergedOk = new Set()
 let stageStop = null
 let merged = null
@@ -739,7 +760,7 @@ ${cmds.map((c, i) => `${i + 1}. ${c}`).join('\n') || '(no stage commands)'}
 ${due.length ? `Then run each of these tests, deferred in their lanes until the code they reach was merged, with its lane's affected-test
 command narrowed to that test, logging to ${RUN_DIR}/logs/stage-${s.key}-r${n}-deferred.log:
 ${due.map(d => { const ln = D.lanes.find(x => x.key === d.lane); return `- ${d.test} (lane ${d.lane}: ${ln.testCmd || 'its test project, filtered to this test'})` }).join('\n')}` : ''}
-Read each log only with tail / grep, for its counts and the names of failing tests — never whole. Mark infraDown when a
+Read each log only with tail / grep, for its counts and the names of failing tests — never whole. Time each command (\`date +%s\` before and after) and report its seconds. Mark infraDown when a
 suite could not start or a wave of DB tests came back Inconclusive or skipped: that is a broken run, not a result.`,
     { label: `integrate ${s.key}: tests${n > 1 ? ` r${n}` : ''}`, phase: 'Integrate', schema: SUITES, ...MECH })
   let res = await run(1)
@@ -766,6 +787,7 @@ Return the sha.`,
       { label: `integrate ${s.key}: fix r${fixes}`, phase: 'Integrate', schema: STAGE, ...REVIEWM })
     if (!fx || fx.status !== 'done') break
     excused = new Set([...excused, ...(fx.preexisting || [])])
+    stageCatches.push(...(fx.testCatches || []).map(c => ({ ...c, stage: s.key })))
     merged = { ...merged, commit: fx.commit || merged.commit }
     res = await run(fixes + 1)
   }
@@ -782,11 +804,19 @@ Return the sha.`,
   }
   log(`Stage ${s.key}: green${fixes ? ` after ${fixes} fix round(s)` : ''}`)
 }
+// The test measure for /factory to sum across runs: every red test whose cause an agent found, by cause and level.
+const catchReport = extra => {
+  const all = [...lanes.flatMap(x => (x.catches || []).map(c => ({ ...c, lane: x.lane }))), ...stageCatches, ...(extra || [])]
+  const by = k => all.reduce((n, c) => ({ ...n, [c[k]]: (n[c[k]] || 0) + 1 }), {})
+  return { byCause: { code: 0, test: 0, flaky: 0, ...by('cause') }, byLevel: by('level'),
+    items: all.slice(0, 40).map(c => ({ test: clip(c.test, 120), level: c.level, cause: c.cause, what: clip(c.what, 160), where: c.lane || c.stage || 'integration' })),
+    more: Math.max(0, all.length - 40) }
+}
 if (stageStop) {
   phase('Teardown')
   return { stopped: { step: 'integration', ...stageStop }, contracts: { commit: contracts.commit },
     lanes: lanes.map((x, i) => compact(x, D.lanes[i], mergedOk.has(x.lane) ? 'run' : 'worktree')),
-    stages: stageRuns, logs: `${RUN_DIR}/logs`,
+    stages: stageRuns, logs: `${RUN_DIR}/logs`, testCatches: catchReport(),
     teardown: await teardown(`integration stopped at stage ${stageStop.stage}`) }
 }
 
@@ -799,7 +829,7 @@ YOUR JOB: you are the suite runner${fullAttempt ? ` (attempt ${fullAttempt})` : 
 merged. You judge nothing and fix nothing. mkdir -p ${RUN_DIR}/logs, then run each command in order as
 \`<cmd> > ${RUN_DIR}/logs/integration-<n>.log 2>&1\` (n = its number below):
 ${(A.testCmds || []).map((c, i) => `${i + 1}. ${c}`).join('\n') || `1. ${TEST_CMDS}`}
-Read each log only with tail / grep, for its counts and the names of failing tests — never whole. Mark infraDown when a
+Read each log only with tail / grep, for its counts and the names of failing tests — never whole. Time each command (\`date +%s\` before and after) and report its seconds. Mark infraDown when a
 suite could not start or a wave of DB tests came back Inconclusive or skipped: that is a broken run, not a result.`,
   { label: 'integrate: full suites', phase: 'Integrate', schema: SUITES, ...MECH })
 
@@ -841,5 +871,6 @@ return {
     fullRun: full && { suites: full.suites, failingTotal: full.failingTotal, infraDown: full.infraDown },
     issues: (integration.issues || []).slice(0, 12).map(i => clip(i, 300)) },
   logs: `${RUN_DIR}/logs`,
+  testCatches: catchReport((integration && integration.testCatches) || []),
   teardown: cleaned,
 }
