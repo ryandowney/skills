@@ -176,6 +176,12 @@ happen, and it goes when the PR merges.
    `foreignOwned` names files a sibling plan owns. Decompose stops if any lane claims one, and every
    agent builds against the owner's contract (or the stub the plan names) instead of re-implementing it.
 
+   **Pin the script for the run.** Before the first launch, copy `factory-workflow.mjs` to
+   `<scratchpad>/factory/<slug>-workflow.mjs` and pass that copy as `scriptPath` on the launch and on every
+   resume. The resume cache keys on each agent's prompt and options, so a plugin update that lands mid-run
+   (another session's commit, a `sync.sh`) would otherwise change them and re-run finished work from that
+   point on. A new run copies the current script again.
+
    **Keep the args in a file** in the scratchpad (`<scratchpad>/factory/<slug>-workflow-args.json`,
    never in the repo) and pass the same object on every resume. Changing any arg changes every prompt
    that embeds it, and the cache then re-runs finished work. The two exceptions are `acceptedLanes` and

@@ -433,16 +433,22 @@ ${D.lanes.map(l => `- ${l.key}: path ${wt(l)}  branch ${br(l)}`).join('\n')}`,
   { label: 'teardown', phase: 'Teardown', schema: TEARDOWN, ...MECH })
 // Setup only runs a command list: it gets the shared block, not the plan.
 const setup = await agent(`${SHARED}
-YOUR JOB: create one worktree and branch per lane, each starting at ${contracts.commit}. Command template: \`${WT_CMD}\`
+YOUR JOB: make sure there is one worktree and branch per lane, each starting at ${contracts.commit}. Command template: \`${WT_CMD}\`
 ({name} = the last path segment of {path})
 (read any helper script it names first; if it cannot branch from a start point, create the branch with
 \`git branch <branch> ${contracts.commit}\` and pass the branch).
 ${D.lanes.map(l => `- path ${wt(l)}  branch ${br(l)}`).join('\n')}
 ${A.laneSetupNote || ''}
-Confirm each worktree's HEAD is ${contracts.commit}. Start no servers.`,
+REUSE, never recreate: when a lane's path is already a registered worktree on its branch and
+\`git merge-base --is-ancestor ${contracts.commit} HEAD\` succeeds there, it is this run's lane from before a resume:
+leave it exactly as it is (its HEAD may be past ${contracts.commit}; its work is in its status file) and count it as
+done. Only when a path or branch exists in any other state (another branch, or a branch not descended from
+${contracts.commit}) stop and report it; never reset, recreate or delete one.
+Confirm each NEW worktree's HEAD is ${contracts.commit}. Start no servers.`,
   { label: 'lane worktrees', phase: 'Lanes setup', schema: STAGE, ...MECH })
 if (!setup || setup.status !== 'done') {
-  // Every lane branch still sits on the contracts commit, so whatever was created is safe to remove.
+  // A new lane branch still sits on the contracts commit; a reused one may hold work, and teardown keeps any branch
+  // whose commits did not reach the feature branch, so nothing built is removed.
   phase('Teardown')
   return { stopped: { step: 'lanes-setup', setup }, contracts, teardown: await teardown('lane setup failed') }
 }
