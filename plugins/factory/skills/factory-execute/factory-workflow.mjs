@@ -70,7 +70,7 @@ export const meta = {
 //   maxStageFixRounds: fix → re-run rounds per integration stage before the run stops at that stage (default 2)
 //   acceptedLanes:  optional [laneKey] — lanes the coordinator fixed BY HAND on the lane branch after a stop. On resume they
 //                   count as done and integration runs. This arg is not embedded in any prompt, so adding it keeps the cache.
-//   retryStages:    optional { <stageKey> | "full": attempt } — re-run that stage's integration tests (or the full suites)
+//   retryStages:    optional { <stageKey> | "full": attempt } — re-run that stage's merge and integration tests (or the full suites)
 //                   on resume after the coordinator fixed the MACHINE (an `infraDown` stop) or committed a fix by hand on
 //                   the feature branch. A stopped stage's result is cached by prompt, so a plain resume replays it; the
 //                   attempt number is embedded ONLY in that stage's runner prompts, so every other cached result stays.
@@ -740,7 +740,8 @@ ${below.length ? `The stages below it (${below.join(', ')}) are merged and their
    \`git ls-files .factory\` prints anything, remove the scaffolding so it never ships: \`git rm -r -q .factory\`,
    committed on its own. After this, \`git ls-files .factory\` prints nothing.
 3. Build: ${BUILD_CMDS}. Fix a break the merge caused, in the lanes merged at this stage. Commit.
-Run no tests: a runner runs this stage's integration tests next. Return the sha.`,
+Run no tests: a runner runs this stage's integration tests next. Return the sha.${(A.retryStages || {})[s.key] ? `
+(Retry ${(A.retryStages || {})[s.key]} of this stage: an earlier attempt stopped; check \`git log\` for what is already merged.)` : ''}`,
     { label: `integrate ${s.key}: merge`, phase: 'Integrate', schema: STAGE, ...REVIEWM })
   if (!m || m.status !== 'done') {
     stageRuns.push({ stage: s.key, status: 'blocked', summary: clip(`merge did not finish: ${m ? m.summary : 'no result'}`, 300) })

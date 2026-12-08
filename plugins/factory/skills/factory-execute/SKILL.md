@@ -182,6 +182,11 @@ happen, and it goes when the PR merges.
    (another session's commit, a `sync.sh`) would otherwise change them and re-run finished work from that
    point on. A new run copies the current script again.
 
+   **Stay in the feature worktree while it runs.** Agents start in the conductor's working directory,
+   so `cd` elsewhere (to `repo/` to check a deploy, say) and the next agent the workflow starts works there
+   instead. A shell `cd` outside the session's folders also resets it to the session's start folder. Run
+   anything about another checkout through a subagent, and if the session's folder moved, move it back first.
+
    **Keep the args in a file** in the scratchpad (`<scratchpad>/factory/<slug>-workflow-args.json`,
    never in the repo) and pass the same object on every resume. Changing any arg changes every prompt
    that embeds it, and the cache then re-runs finished work. The two exceptions are `acceptedLanes` and
@@ -208,7 +213,7 @@ happen, and it goes when the PR merges.
    | `decompose` (`briefs`) | the lane briefs were not committed | read its summary; usually an ignored `.factory/` the agent did not `add -f` |
    | `decompose` (`stageErr` / `mergeErr`) | a lane is in no integration stage or in two, or `laneMergeIn` names an unknown lane, a later-stage lane or a cycle | fix the plan's Integration stages or lane map |
    | `contracts` | Phase 0 could not make it build, or made no commit | read its issues; usually a plan gap |
-   | `integration` (`stage`) | that stage stayed red after `maxStageFixRounds`, its merge failed, or its tests could not run (`infraDown`) | nothing above it was merged. Read `stages` (counts, failing names, log glob) and judge it at that layer; fix on the feature branch (or the machine) and resume with `retryStages: { "<stage>": 1 }` — without it the cached verdict replays. Lanes above it are kept by teardown, unmerged |
+   | `integration` (`stage`) | that stage stayed red after `maxStageFixRounds`, its merge failed, or its tests could not run (`infraDown`) | nothing above it was merged. Read `stages` (counts, failing names, log glob) and judge it at that layer; fix on the feature branch (or the machine) and resume with `retryStages: { "<stage>": 1 }` (it re-runs that stage's merge and its tests) — without it the cached result replays. Lanes above it are kept by teardown, unmerged |
    | `integration` not done, `fullRun.infraDown` | the full suites never really ran (a container down, a suite that could not start) | fix the machine, then resume with `retryStages: { "full": 1 }`; the logs are at `logs` |
    | `lanes-setup` | worktrees could not be created | read its summary; usually the worktree helper or a leftover worktree |
    | `lanes` | a lane is blocked — see each lane's `summary`, counts and `statusFile` | judge it. A summary saying **a review left a mutation in the tree** means sabotaged code may be in that worktree: **inspect `git diff` there before anything else**. Otherwise fix by hand on the lane branch, commit, and resume with `acceptedLanes: ["<key>"]` added — a blocked result is cached, so a plain resume just stops again |
