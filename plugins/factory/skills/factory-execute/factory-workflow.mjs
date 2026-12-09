@@ -182,6 +182,15 @@ const COMMON = `${SHARED}
 WHAT TO READ: the APPROVED plan is ${planPath}. Read it fully before anything else, starting with its decisions block,
 which overrides anything in the plan that disagrees. ${RULE_FILES}`
 
+// Integration agents work in the feature worktree, but they start in whatever directory the session was left in. A
+// conductor that once cd'ed into a lane worktree to inspect it left the next resume's integrator pinned there, unable
+// to reach the feature worktree, and it refused to work. So every integration prompt names its directory.
+const IN_REPO = `WORKING DIRECTORY: ${repoDir}, the feature worktree. Your shell may start somewhere else (another checkout,
+or a lane worktree the session was left in): run \`pwd\` first, and if it is not ${repoDir}, \`cd ${repoDir}\` in its own
+shell call and stay there. Give your file tools absolute paths under ${repoDir}. Never edit, merge or commit in a lane
+worktree. If your shell cannot reach ${repoDir} at all, stop with status blocked and say so in summary — never do this
+job in another checkout.`
+
 // Lane agents read their brief instead. Every lane agent reading a ~1000-line plan and every rule file was the largest
 // fixed cost per agent; the brief carries the same words for this lane's paths, verbatim, and names the plan sections
 // it leaves out, so nothing is paraphrased and nothing the lane needs is cut.
@@ -218,6 +227,9 @@ const STAGE = {
     issues: { type: 'array', maxItems: 12, items: { type: 'string', maxLength: 300 }, description: 'short items, one line each' },
     preexisting: { type: 'array', maxItems: 50, items: { type: 'string', maxLength: 200 },
       description: 'integration fixers only: tests still red that fail the same way on the base branch — noted, not fixed' },
+    misplaced: { type: 'array', maxItems: 50, items: { type: 'object', required: ['test', 'entersVia'],
+      properties: { test: { type: 'string', maxLength: 200 }, entersVia: { type: 'string', description: 'the key of the not-yet-merged lane that owns the layer the test enters through' } } },
+      description: "integration fixers only: tests red only because they ENTER through a layer whose lane merges at a later stage — a plan defect (the stage's filter selected them too early), not red code; noted, not fixed" },
     testCatches: CATCHES,
   },
 }
@@ -724,13 +736,18 @@ phase('Integrate')
 const stageRuns = []
 const stageCatches = []
 const mergedOk = new Set()
+// Tests a stage fixer showed are red only because they enter through a lane a later stage merges (a plan defect in that
+// stage's filter): excused at their stage, run at the stage that merges their entry lane, and required green there.
+const misplacedRows = []
 let stageStop = null
 let merged = null
 for (const [si, s] of STAGES.entries()) {
   const sLanes = s.lanes.map(k => D.lanes.find(l => l.key === k))
   const below = STAGES.slice(0, si).map(x => x.key)
+  const later = STAGES.slice(si + 1).flatMap(x => x.lanes)
   const m = await agent(`${COMMON}
 YOUR JOB: integration stage ${si + 1} of ${STAGES.length}, "${s.name || s.key}", in ${repoDir} on ${featureBranch}.
+${IN_REPO}
 ${below.length ? `The stages below it (${below.join(', ')}) are merged and their integration tests are green.` : 'It is the bottom stage.'}
 1. Merge these lane branches with \`git merge --no-ff\`, in this order: ${sLanes.map(br).join(', ')}. A conflict means a
    lane edited a file it did not own: keep the owning lane's version and note it in issues. (A lane that merged a lower
@@ -752,8 +769,9 @@ Run no tests: a runner runs this stage's integration tests next. Return the sha.
   s.lanes.forEach(k => mergedOk.add(k))
   // A test deferred in its lane can run at the first stage where both its lane and the lane it waited on are merged.
   const due = deferredRows.filter(d => (s.lanes.includes(d.lane) || s.lanes.includes(d.waitsOn)) && mergedOk.has(d.lane) && mergedOk.has(d.waitsOn))
+  const dueMisplaced = misplacedRows.filter(d => s.lanes.includes(d.entersVia))
   const cmds = s.tests || []
-  if (!cmds.length && !due.length) {
+  if (!cmds.length && !due.length && !dueMisplaced.length) {
     stageRuns.push({ stage: s.key, status: 'done', commit: m.commit, tests: 'no stage tests declared', fixRounds: 0 })
     continue
   }
@@ -761,13 +779,17 @@ Run no tests: a runner runs this stage's integration tests next. Return the sha.
   // `attempt` is the coordinator's retryStages counter: it changes this prompt (and so its cache key) after a machine fix.
   const attempt = (A.retryStages || {})[s.key] || 0
   const run = n => agent(`${SHARED}
-YOUR JOB: you are the suite runner for integration stage "${s.key}" (run ${n}${attempt ? `, attempt ${attempt}` : ''}), in ${repoDir} on ${featureBranch}. You
-judge nothing and fix nothing. mkdir -p ${RUN_DIR}/logs, then run each command in order as
+YOUR JOB: you are the suite runner for integration stage "${s.key}" (run ${n}${attempt ? `, attempt ${attempt}` : ''}), in ${repoDir} on ${featureBranch}.
+${IN_REPO}
+You judge nothing and fix nothing. mkdir -p ${RUN_DIR}/logs, then run each command in order as
 \`<cmd> > ${RUN_DIR}/logs/stage-${s.key}-r${n}-<i>.log 2>&1\` (i = its number below):
 ${cmds.map((c, i) => `${i + 1}. ${c}`).join('\n') || '(no stage commands)'}
 ${due.length ? `Then run each of these tests, deferred in their lanes until the code they reach was merged, with its lane's affected-test
 command narrowed to that test, logging to ${RUN_DIR}/logs/stage-${s.key}-r${n}-deferred.log:
 ${due.map(d => { const ln = D.lanes.find(x => x.key === d.lane); return `- ${d.test} (lane ${d.lane}: ${ln.testCmd || 'its test project, filtered to this test'})` }).join('\n')}` : ''}
+${dueMisplaced.length ? `Then run each of these tests, selected too early by a lower stage's filter (they enter through a lane merged at this stage),
+with that stage's command narrowed to the test, logging to ${RUN_DIR}/logs/stage-${s.key}-r${n}-misplaced.log:
+${dueMisplaced.map(d => `- ${d.test} (stage ${d.stage}: ${d.cmds.join(' ; ') || 'its test project, filtered to this test'})`).join('\n')}` : ''}
 Read each log only with tail / grep, for its counts and the names of failing tests — never whole. Time each command (\`date +%s\` before and after) and report its seconds. Mark infraDown when a
 suite could not start or a wave of DB tests came back Inconclusive or skipped: that is a broken run, not a result.`,
     { label: `integrate ${s.key}: tests${n > 1 ? ` r${n}` : ''}`, phase: 'Integrate', schema: SUITES, ...MECH })
@@ -781,6 +803,7 @@ suite could not start or a wave of DB tests came back Inconclusive or skipped: t
     fixes++
     const fx = await agent(`${COMMON}
 YOUR JOB: fix integration stage "${s.key}" (round ${fixes} of at most ${MAX_STAGE_FIX}), in ${repoDir} on ${featureBranch}.
+${IN_REPO}
 Merged at this stage: ${s.lanes.join(', ')}.${below.length ? ` Below it, already green: ${below.join(', ')}.` : ''}
 The runner's counts: ${res.suites.map(x => `${x.cmd}: ${x.passed} passed, ${x.failed} failed`).join('; ')}.
 Failing (${res.failingTotal}): ${JSON.stringify(res.failing)}. Logs: ${RUN_DIR}/logs/stage-${s.key}-r${fixes}-*.log — grep
@@ -789,12 +812,22 @@ The failure is in the layer just merged or in its contract with the layer below:
 anything above is merged. Fix the code; a test that is faithful to the contract stays as written, and one that is
 genuinely wrong against it is fixed and said so in issues. Never weaken or delete an assertion. A FROZEN contract that
 proves broken is changed only with exactly what and why in issues. Baseline: ${A.baseline || 'not recorded'} — a test
-that fails the same way on the base branch is noted in preexisting, not fixed.
+that fails the same way on the base branch is noted in preexisting, not fixed.${later.length ? `
+A test ENTERS through the layer production calls first (the request, handler or endpoint it builds), whatever layer
+its assertions are about. A test that is red only because it enters through a lane not merged yet (${later.join(', ')})
+is MISPLACED — the plan's stage filter selected it too early, a plan defect, not red code: list it in misplaced with
+that lane's key in entersVia, and do not fix it here (never by editing another lane's code). Show it: grep the test's
+helpers for the request type it builds, and name the layer. It runs at the stage that merges that lane.` : ''}
 Re-run only the tests that failed and the affected tests for what you changed (plus matching guard tests). Commit.
 Return the sha.`,
       { label: `integrate ${s.key}: fix r${fixes}`, phase: 'Integrate', schema: STAGE, ...REVIEWM })
     if (!fx || fx.status !== 'done') break
     excused = new Set([...excused, ...(fx.preexisting || [])])
+    // A misplaced claim counts only when it names a lane a later stage merges; anything else stays red.
+    for (const x of (fx.misplaced || []).filter(x => later.includes(x.entersVia))) {
+      excused.add(x.test)
+      if (!misplacedRows.some(r => r.test === x.test)) misplacedRows.push({ test: x.test, entersVia: x.entersVia, stage: s.key, cmds })
+    }
     stageCatches.push(...(fx.testCatches || []).map(c => ({ ...c, stage: s.key })))
     merged = { ...merged, commit: fx.commit || merged.commit }
     res = await run(fixes + 1)
@@ -803,6 +836,7 @@ Return the sha.`,
   stageRuns.push({ stage: s.key, status: ok ? 'done' : 'blocked', commit: merged.commit, fixRounds: fixes,
     tests: res ? res.suites.map(x => `${x.passed} passed, ${x.failed} failed`).join('; ') : 'the runner returned nothing',
     ...(res ? { failing: res.failing.slice(0, 20), failingTotal: res.failingTotal, infraDown: res.infraDown } : {}),
+    ...(misplacedRows.some(r => r.stage === s.key) ? { misplaced: misplacedRows.filter(r => r.stage === s.key).map(r => `${r.test} (enters via ${r.entersVia})`) } : {}),
     logs: `${RUN_DIR}/logs/stage-${s.key}-*.log` })
   if (!ok) {
     stageStop = { stage: s.key, reason: !res ? 'the stage runner returned nothing'
@@ -834,7 +868,8 @@ if (stageStop) {
 const fullAttempt = (A.retryStages || {}).full || 0
 const full = await agent(`${SHARED}
 YOUR JOB: you are the suite runner${fullAttempt ? ` (attempt ${fullAttempt})` : ''}. Run the FULL suites once, in ${repoDir} (on ${featureBranch}), after every lane was
-merged. You judge nothing and fix nothing. mkdir -p ${RUN_DIR}/logs, then run each command in order as
+merged. ${IN_REPO}
+You judge nothing and fix nothing. mkdir -p ${RUN_DIR}/logs, then run each command in order as
 \`<cmd> > ${RUN_DIR}/logs/integration-<n>.log 2>&1\` (n = its number below):
 ${(A.testCmds || []).map((c, i) => `${i + 1}. ${c}`).join('\n') || `1. ${TEST_CMDS}`}
 Read each log only with tail / grep, for its counts and the names of failing tests — never whole. Time each command (\`date +%s\` before and after) and report its seconds. Mark infraDown when a
@@ -847,6 +882,7 @@ const integration = !full ? { status: 'blocked', summary: 'the suite runner retu
   : await agent(`${COMMON}
 YOUR JOB: finish integration, in ${repoDir} on ${featureBranch} (lanes merged at ${merged.commit} in ${STAGES.length} stage(s):
 ${STAGES.map(s => s.key).join(' → ')}; each stage's integration tests already ran green).
+${IN_REPO}
 1. A runner just ran the full suites; do NOT run them again. Counts: ${suiteCounts}.
    Failing (${full.failingTotal}): ${JSON.stringify(full.failing)}${full.failingTotal > full.failing.length ? ' and more — grep the logs for "fail"' : ''}.
    Logs: ${RUN_DIR}/logs/integration-*.log — grep them for a failure's message, never read one whole.
@@ -855,6 +891,8 @@ ${STAGES.map(s => s.key).join(' → ')}; each stage's integration tests already 
    changed (plus matching guard tests): the next full run is CI's, on the PR.
    ${deferredAll.length ? `These tests were deferred in their lanes because the code they reach was still a stub, and ran green at the stage
    that merged it; they MUST still pass — one red here is a real failure, fix it like any other: ${deferredAll.join('; ')}.` : ''}
+   ${misplacedRows.length ? `These tests were misplaced (a lower stage's filter selected them before the lane they enter through was merged);
+   they MUST pass now like any other: ${misplacedRows.map(r => r.test).join('; ')}.` : ''}
 2. Real stack: start it the way AGENTS.md / CLAUDE.md says, apply the migration, and run the smoke steps:
    ${D.smoke || 'create, read, update and delete through the real API for each new endpoint, checking every response'}.
    Never hardcode a port or URL: derive them for THIS worktree from the repo's own env / port mechanism (its dev
@@ -878,6 +916,7 @@ return {
     summary: clip(integration.summary), tests: clip(integration.tests || suiteCounts, 400),
     fullRun: full && { suites: full.suites, failingTotal: full.failingTotal, infraDown: full.infraDown },
     issues: (integration.issues || []).slice(0, 12).map(i => clip(i, 300)) },
+  ...(misplacedRows.length ? { misplaced: misplacedRows.map(r => `${r.test} (stage ${r.stage}, enters via ${r.entersVia})`) } : {}),
   logs: `${RUN_DIR}/logs`,
   testCatches: catchReport((integration && integration.testCatches) || []),
   teardown: cleaned,

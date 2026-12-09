@@ -56,6 +56,12 @@ quality gate):
 - **Cross-lane stubs are not failures.** A lane test that is red only because another lane's code is
   still a Phase 0 shell is listed as `deferred`, not counted against the lane; integration must show it
   green, and one still red there is a real failure.
+- **Misplaced stage tests are a plan defect, not red code.** A stage test that is red only because it
+  enters through a layer whose lane merges at a later stage (it asserts an engine rule but enters
+  through the manager, say) was selected too early by the plan's stage filter. The stage fixer lists it
+  as `misplaced` with the lane it enters through, rather than fixing it across a lane boundary; the
+  engine accepts the claim only when that lane really merges later, runs the test at that lane's stage,
+  and requires it green there and at the final integration.
 
 **Layered integration and a test budget.** The overnight run's most serious bugs (a sanitiser stack
 overflow, a quadratic memory blow-up on crafted HTML, rows lost on redelivery, throttled calls
@@ -183,9 +189,16 @@ happen, and it goes when the PR merges.
    point on. A new run copies the current script again.
 
    **Stay in the feature worktree while it runs.** Agents start in the conductor's working directory,
-   so `cd` elsewhere (to `repo/` to check a deploy, say) and the next agent the workflow starts works there
-   instead. A shell `cd` outside the session's folders also resets it to the session's start folder. Run
-   anything about another checkout through a subagent, and if the session's folder moved, move it back first.
+   so `cd` elsewhere (to the main checkout to check a deploy, or into a lane worktree to inspect it) and
+   the next agent the workflow starts works there instead — an integrator pinned in a lane worktree cannot
+   reach the feature worktree and refuses the job. A shell `cd` outside the session's folders also resets
+   it to the session's start folder. Never `cd` into a lane worktree: read its files and status file by
+   absolute path with the file tools; read its committed work from the feature worktree by branch name
+   (`git log <lane branch>`, `git diff <feature branch>...<lane branch>` — the branches share one repo);
+   and for its uncommitted state (`git status`, the tree's `git diff`) brief a subagent to look there —
+   a subagent's `cd` does not move the session. Run anything about another checkout the same way. **Before every launch or resume, confirm the session's working directory is the
+   feature worktree** (`pwd`), and move it back first if it is not. The integration prompts also name
+   `repoDir` and tell the agent to `cd` there, as a second line of defence.
 
    **Keep the args in a file** in the scratchpad (`<scratchpad>/factory/<slug>-workflow-args.json`,
    never in the repo) and pass the same object on every resume. Changing any arg changes every prompt
@@ -216,7 +229,7 @@ happen, and it goes when the PR merges.
    | `integration` (`stage`) | that stage stayed red after `maxStageFixRounds`, its merge failed, or its tests could not run (`infraDown`) | nothing above it was merged. Read `stages` (counts, failing names, log glob) and judge it at that layer; fix on the feature branch (or the machine) and resume with `retryStages: { "<stage>": 1 }` (it re-runs that stage's merge and its tests) — without it the cached result replays. Lanes above it are kept by teardown, unmerged |
    | `integration` not done, `fullRun.infraDown` | the full suites never really ran (a container down, a suite that could not start) | fix the machine, then resume with `retryStages: { "full": 1 }`; the logs are at `logs` |
    | `lanes-setup` | worktrees could not be created | read its summary; usually the worktree helper or a leftover worktree |
-   | `lanes` | a lane is blocked — see each lane's `summary`, counts and `statusFile` | judge it. A summary saying **a review left a mutation in the tree** means sabotaged code may be in that worktree: **inspect `git diff` there before anything else**. Otherwise fix by hand on the lane branch, commit, and resume with `acceptedLanes: ["<key>"]` added — a blocked result is cached, so a plain resume just stops again |
+   | `lanes` | a lane is blocked — see each lane's `summary`, counts and `statusFile` | judge it from the feature worktree, never by `cd`-ing the session into the lane worktree: read the lane's files and status file by absolute path, its commits by branch name (`git log` / `git diff <feature branch>...<lane branch>`), and its uncommitted state through a subagent (step 2, "Stay in the feature worktree"). Confirm `pwd` is the feature worktree before you resume. A summary saying **a review left a mutation in the tree** means sabotaged code may be in that worktree: **inspect `git diff` there before anything else**. Otherwise fix by hand on the lane branch, commit, and resume with `acceptedLanes: ["<key>"]` added — a blocked result is cached, so a plain resume just stops again |
 
    A `lanes` stop keeps every lane worktree on purpose — they hold the work to judge. Teardown runs when
    the resumed run integrates. If you abandon the run instead, clean up by the same rule: for each
@@ -235,6 +248,13 @@ happen, and it goes when the PR merges.
 
    `deferred` counts a lane's tests that were red only because another lane was still a stub.
    The first integration stage that holds both lanes ran them; check its result says so.
+
+   `misplaced` (on a stage and in the result) lists stage tests that were red only because the lane they
+   enter through merges later: the plan's stage filter picked them too early. They are not code
+   failures — the stage that merges their entry lane ran them, and they must be green there. Record each
+   in the run manifest as a plan defect (the filter should select by entry point), and fix the plan's
+   stage filter when the plan is reused. A stage that stops red with a failure the fixer did not mark
+   misplaced is still a real failure.
 
    `notes` counts contract ambiguities the builder resolved and findings the fixer disputed — the
    `issues` of the `build` and `fix-*` stages in the status file. Write them into the run manifest's

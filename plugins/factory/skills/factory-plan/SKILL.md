@@ -81,6 +81,11 @@ The most important outputs are not the file list:
      lockfiles) the feature touches, since no lane may own a file another lane also needs. Mark each
      file **frozen** (contract) or **shell** (a body a lane fills in), and give every shell the lane
      that owns its path. After Phase 0 the solution builds and no lane guesses a shape another owns.
+     When a lane boundary splits one value's path (a request field → the upper layer's mapping into
+     the lower layer's request → the lower layer's rule), Phase 0 also writes the **pass-through
+     lines** — the one-line mappings that carry the value across the boundary — not just the shapes.
+     The value then flows end to end from the first commit, and a lower lane's test that enters
+     higher up is not stuck waiting on the other lane.
    - **Lane map.** Lanes that can be built in parallel once Phase 0 exists — typically one per layer
      group (data access; use cases + validation; API; frontend data; frontend UI). For each: a key,
      the **path prefixes it alone owns** (disjoint — the build engine refuses overlaps), how it mocks
@@ -124,6 +129,15 @@ The most important outputs are not the file list:
      list — never a full suite). After each merge the engine runs those tests and fixes any failure at
      that stage before merging the next, so a failure points at the layer just merged or its contract
      with the one below. E2E journeys belong to the top stage.
+
+     **Select stage tests by entry point.** A test runs in the first stage whose merged layers include
+     the layer it **enters through** — the request, handler or endpoint it builds and calls — whatever
+     layer its assertions are about. Tests enter by the path production takes, so a test asserting an
+     engine rule through the manager is a manager-stage test: in the engine stage the manager's code is
+     not merged yet, the test fails by contract, and no fix at that stage can reach it without touching
+     another lane. Say this in the plan beside the per-stage filters, and check each filter against
+     where its tests actually enter (grep the test helpers and fixtures for the request types they
+     build); a folder named for one layer often holds tests that enter through another.
    - **Integration smoke** — the real-stack steps run after the last stage (each endpoint through the
      real API, the migration applied). Smoke and the conductor's stress pass are mandatory for anything
      with a queue, an external API or a user-facing flow.
@@ -162,7 +176,8 @@ The most important outputs are not the file list:
 5. **Read the plan yourself.** Check the contracts hardest: a line that restates a function name
    (`MUST create the task`) is a label, not intent — it yields no test that could fail. Check that lane
    ownership is disjoint and that every new file belongs to exactly one lane or to Phase 0. Check that
-   every lane sits in exactly one integration stage, in bottom-up order, and that every contract line
+   every lane sits in exactly one integration stage, in bottom-up order, that each stage's filter
+   selects only tests whose entry layer is merged by then, and that every contract line
    has one test at a named level — with no mechanical pair per line. Check that the matrix covers every
    surface in the affected list. Check the lane count fits the size of the
    change, and that a plan in a stack has its Shared files section. Push back before presenting.

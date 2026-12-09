@@ -214,6 +214,13 @@ time.
   Permission checks and worktree guards refuse compound commands they cannot verify, and every
   refusal stalls an unattended run on a prompt. Say this in every subagent brief that commits.
   GitHub API work (publishing evidence, comments) goes through a script file run as one command.
+- **The conductor's working directory stays in the feature worktree.** Workflow agents start in the
+  session's directory, so a conductor that `cd`s into a lane worktree to inspect a blocked lane leaves
+  the next resume's integrator pinned there, unable to reach the feature worktree. Inspect lanes without
+  moving: files and lane status files by absolute path with the file tools, a lane's commits by branch
+  name from the feature worktree (`git log <lane branch>`, `git diff <feature branch>...<lane branch>`),
+  and a lane's uncommitted state through a subagent. **Before any launch or resume, confirm `pwd` is the
+  feature worktree**; move it back first if not.
 - **Push and tracker conventions** live in `AGENTS.md` / `CLAUDE.md` and stored memory: base branch,
   whether PRs exist at all, whether Claude may write to the tracker, whether issue identifiers may
   appear in branches, commits or PRs. They win over every default here.
