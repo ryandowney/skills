@@ -139,7 +139,7 @@ happen, and it goes when the PR merges.
    ```
    Workflow({ scriptPath: "${CLAUDE_PLUGIN_ROOT}/skills/factory-execute/factory-workflow.mjs", args: {
      planPath, repoDir, featureBranch, baseline, knownFailures,
-     buildCmds: ["<build>", "<frontend type-check>"], testCmds: ["<backend suites>", "<frontend unit>", "<e2e>"],
+     buildCmds: ["<build>", "<frontend type-check>"], testCmds: ["<backend suites>", "<frontend unit>", "<e2e: the specs for the screens the feature touches, never the whole browser suite>"],
      guardTests: [{ when: ["<path globs>"], cmd: "<always-run test for indirect breakage>" }],  // the plan's Guard tests
      worktreeCmd: "<the repo's worktree helper, with {path} {branch} {start}>",
      teardownCmd: "<how to remove one, with {path} {name} — default git worktree remove {path}>",
@@ -167,7 +167,10 @@ happen, and it goes when the PR merges.
    `reviewModel`. Measure before keeping it: compare the lane findings, and what the whole-diff review
    then catches that the lanes missed, against runs without it.
 
-   `testCmds` are the full suites; only the engine's integration runner runs them. `guardTests` are
+   `testCmds` are the full suites; only the engine's integration runner runs them. The browser (e2e)
+   entry is the exception: the specs for the screens the feature touches (the plan's e2e specs, plus
+   any screen calling an API it changed), never the whole browser suite, which runs on a schedule
+   against main (see `/factory`, "Test runs"), unless the repo's rules say otherwise. `guardTests` are
    the plan's always-run tests for breakage impact analysis misses — reflection-based handler
    resolution, migrations and the model snapshot, DI registration, config. Any agent that touches a
    matching path runs them, so the cheap affected-test selection never hides that kind of break.

@@ -35,6 +35,13 @@ grep); a resume replays finished work from cache. None of this relaxes a gate be
 integration** (mandatory — it is where the lanes meet; `/factory-execute` does it) and **once at the
 end**, after every review, stress and verify fix — CI's full run on the PR is that run; run it locally
 only when the repo has no CI or CI cannot run a suite. Fix rounds in between run affected tests only.
+**The browser (e2e) suite is the exception: it never runs whole per feature.** At both of those
+points the e2e command is the specs for the screens the feature touches (and for any screen calling an
+API it changed), named in the plan; the whole e2e suite runs on a schedule against the main branch
+(before a production deploy, at the least). A slow, serial browser suite re-run whole per PR costs an
+hour or more and, in practice, its catches came from the feature's own specs. A repo whose rules say
+otherwise wins. A spec red on main is fixed or deleted, never listed as a known failure and stepped
+around run after run.
 The conductor decides when a full run happens and acts on its result, but **never runs a suite in its
 own context**: it hands the run to a runner (a `mechanicalModel` agent or a shell step) that writes the
 output to a log and returns counts, failing test names and the log path.

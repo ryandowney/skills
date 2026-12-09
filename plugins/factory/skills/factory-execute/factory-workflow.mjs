@@ -24,6 +24,8 @@ export const meta = {
 //   buildCmds:      shell commands that must succeed for "it builds" (e.g. ["dotnet build src/App.sln", "cd app && npm run check"])
 //   testCmds:       shell commands for the FULL suites. The engine runs them once, at integration, through a cheap
 //                   runner agent; no other agent runs them. The final full run is CI's on the PR (see /factory-ship).
+//                   The browser (e2e) entry names only the specs for the screens the feature touches, never the
+//                   whole browser suite: that runs on a schedule against main (see /factory, "Test runs").
 //   guardTests:     optional [{ when: [path globs], cmd }] — always-run tests for breakage impact analysis misses
 //                   (reflection-based handler resolution, migrations / model snapshot, DI registration, config). Every
 //                   agent that runs tests runs each guard whose globs match a path it changed. From the plan's Guard
