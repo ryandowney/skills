@@ -115,7 +115,17 @@ coverage.
 ```
 
 Send each run's output to a log and read only the result lines (`tail` / `grep`): a mutation pass runs
-the tests many times, and their output is the fastest way to fill a context.
+the tests many times, and their output is the fastest way to fill a context. Each mutation changes
+code, so rebuild only the project it touched where the repo's tooling allows; a re-run against unchanged
+code runs without rebuilding (`/factory`, "Build once per code state"). A mutation run that needs a
+browser (e2e) spec, a full build or a database reset is heavy: wrap it in
+`${CLAUDE_PLUGIN_ROOT}/skills/factory/heavy-run.sh test-review -- '<command>'` (`/factory`, "Heavy
+runs"); a filtered run of one test class is not.
+
+On a plan of three lanes or fewer the lane reviews did not mutate, so this pass is the feature's only
+one; on larger plans it still covers every `MUST` and `ORDER` line, not just the lanes' high-risk ones.
+This review is also the only one that runs tests: answer the test-run questions the other reviewers
+hand over (`/factory-review` §3) with filtered runs.
 
 - **Test fails** → coverage is real. Move on; this needs no comment in the report.
 - **Test still passes** → the coverage is fiction. **Finding**, phrased so anyone can re-run it:

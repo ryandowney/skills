@@ -40,9 +40,13 @@ something needs a decision, not another attempt.
    to match the code.
 
 4. **Re-test the touched areas** — the affected tests for what the fixes changed, plus any guard
-   test whose paths they touched; never the full suites (those ran at integration, and CI's run on
-   the PR is the final one). Write test output to a log and read only the summary and failures
+   test whose paths they touched; never the full suites (they run once per feature: CI's run on the
+   PR, or integration's when there is no CI). Write test output to a log and read only the summary and failures
    (`tail` / `grep`); hand the run to a fix agent or a cheap runner rather than reading it here.
+   Build once per code state and re-run without rebuilding the repo's way (`/factory`, "Build once per
+   code state"). Browser (e2e) specs and any full build or database reset go through
+   `${CLAUDE_PLUGIN_ROOT}/skills/factory/heavy-run.sh <label> -- '<command>'` (`/factory`, "Heavy runs");
+   a filtered unit-test run of a touched class does not.
    - Backend: the repo's build, then the touched project's tests, filtered to the touched class
      (e.g. `dotnet test --filter "FullyQualifiedName~<area>"`); add the test projects of projects that
      reference it only when a public contract (request / response / DTO / interface) changed.

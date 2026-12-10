@@ -28,10 +28,13 @@ The most important outputs are not the file list:
 1. **Plan path.** Keep plans in the repo's `docs/plans/<slug>-plan.md` when the repo keeps plans
    (check `AGENTS.md` / `CLAUDE.md`), else `<scratchpad>/factory/plan-<slug>.md`.
 
-2. **Test baseline first.** One full run before anything changes, handed to a runner (a cheap agent
-   or a shell step that logs the output and returns counts and failing names); record counts and known
-   failures. Inside the factory the conductor's baseline is this run — do not repeat it.
-   Mass-Inconclusive or mass-skipped DB tests mean Docker is down — not a pass.
+2. **Test baseline first.** CI's result for the commit the branch starts from, when the repo has CI
+   and that run is green (`gh run list --commit <base sha>`, or the repo's own way); record the run's
+   link and counts when available. Only with no CI, no CI run of the suites for that commit, or a red
+   one: one full local run before anything changes, handed to a runner (a cheap agent or a shell step
+   that logs the output and returns counts and failing names, through `heavy-run.sh` — `/factory`,
+   "Heavy runs"); record what is red as known failures. Inside the factory the conductor's baseline is
+   this — do not repeat it. Mass-Inconclusive or mass-skipped DB tests mean Docker is down — not a pass.
 
 3. **Spawn the planner** on Opus at high effort (`Agent`, general-purpose, `model: "opus"`). It reads
    `AGENTS.md` / `CLAUDE.md` and the relevant docs, greps the codebase to ground every claim, and
@@ -93,14 +96,17 @@ The most important outputs are not the file list:
      its paths: its test projects or classes, `vitest related <its paths>`, and the e2e specs it owns —
      never a full suite), and its **high-risk
      lines** (auth, tenancy, money, data loss, dates and time zones) that the reviewer will
-     mutation-test. Lanes run their DB-backed tests at the same time: say how the test projects keep
+     mutation-test on a plan of more than three lanes, and reason through otherwise (`/test-review`
+     then mutates them in `/factory-fix`). Lanes run their DB-backed tests at the same time: say how the test projects keep
      databases isolated (per-test containers, per-lane database names), or serialise those lanes.
      Give each lane's contracts, test cases and high-risk lines under headings the engine can quote
      verbatim into that lane's brief — lane agents read the brief, not the whole plan.
 
      **Size the lanes to the work.** Every lane costs a fixed overhead (a worktree, a builder, a test
-     writer, a reviewer), so a lane must carry enough work to pay for it. A small change — a handful of
-     handlers and one screen — gets **2–3 lanes** (e.g. backend; frontend data + UI). A large one, many
+     writer, a reviewer), so a lane must carry enough work to pay for it. A `small` route plan
+     (`/factory`, Routes) declares **one lane** owning every path, and one integration stage. A small
+     change on the `full` route — a handful of handlers and one screen — gets **2–3 lanes** (e.g.
+     backend; frontend data + UI); with three lanes or fewer the lane reviews do not mutate. A large one, many
      handlers across every layer plus several screens, gets **up to 6**. Split further only where two
      pieces are each big enough to keep one builder busy, can be tested on their own, and touch disjoint
      paths; merge two lanes when either would hold fewer than about three handlers or components.

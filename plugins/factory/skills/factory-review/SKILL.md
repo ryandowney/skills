@@ -29,8 +29,10 @@ pass" starts doing work it cannot do.
 `origin/main`, plus uncommitted working-tree changes. `$ARGUMENTS` may name a ref, a PR, or
 `working` for uncommitted only.
 
-Establish the **test baseline** before reviewing: what was green before this change. Anything red
-that was red already is not this diff's finding.
+Establish the **test baseline** before reviewing: what was green before this change — the caller's
+baseline when it passes one, else CI's result for the merge-base commit (`gh run list --commit <sha>`);
+a local full run only when there is no CI run for it or it is red. Anything red that was red already is
+not this diff's finding.
 
 ---
 
@@ -45,6 +47,11 @@ wrote (or fixed) any of the diff would be reviewing its own reasoning. Hand each
 three things: the diff scope (refs), the plan path when one exists (the statement of intent), and
 the seams to probe. Nothing about how the code came to be. And no reviewer sees another reviewer's
 findings before §3 — consolidation happens there, in this orchestrator, never between them.
+
+**Reviewers read; only the test reviewer runs tests.** The correctness, architecture, UI and security
+reviewers run no tests and no builds — each run costs a compile. A doubt that needs a test run is
+reported as a question for the test review, and §3 hands it over. `/test-review` keeps running filtered
+tests and mutations.
 
 1. **Correctness.** `/code-review` if it is model-invocable here; otherwise spawn a reviewer at high
    effort hunting real bugs in the diff: concrete failure scenarios only, verified against the code,
@@ -91,6 +98,9 @@ findings before §3 — consolidation happens there, in this orchestrator, never
   `fixed` expects the fix present, `dropped (pre-existing)` stays dropped, `disputed` stays
   disputed — unless this round brings concrete new evidence the disposition didn't have. The
   ledger never reaches the reviewers themselves; it applies here, at consolidation.
+- **Hand test questions to the test reviewer.** A doubt another reviewer could settle only by running
+  a test goes to `/test-review` (the same reviewer continued, or a fresh one scoped to those
+  questions), which runs the filtered tests and answers; its answer, not the doubt, is what is reported.
 - **Drop pre-existing items.** Not regressions, not this diff's problem, and "fixing" them widens
   the diff and muddies the change. Note them separately if they matter.
 - **Mass-Inconclusive DB tests mean Docker is down.** That is not a pass and not a finding — it is a

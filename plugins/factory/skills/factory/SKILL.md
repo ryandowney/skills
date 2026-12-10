@@ -31,12 +31,14 @@ agents read a per-lane brief, not the whole plan, and every agent reads files by
 grep); a resume replays finished work from cache. None of this relaxes a gate below.
 
 **Test runs are the conductor's call.** Agents write tests and run the *affected* tests as they go
-(plus the plan's guard tests on a matching path). The full suites run twice per feature: **once at
-integration** (mandatory — it is where the lanes meet; `/factory-execute` does it) and **once at the
-end**, after every review, stress and verify fix — CI's full run on the PR is that run; run it locally
-only when the repo has no CI or CI cannot run a suite. Fix rounds in between run affected tests only.
-**The browser (e2e) suite is the exception: it never runs whole per feature.** At both of those
-points the e2e command is the specs for the screens the feature touches (and for any screen calling an
+(plus the plan's guard tests on a matching path). **The full suites run once per feature.** When the
+repo has CI that runs them on the PR, that run is CI's, on the last push: integration runs each
+stage's integration tests after its merge plus the guard tests, not the full suites
+(`fullRunAtIntegration: false`). A repo with no CI, or a suite CI cannot run, keeps that suite's full
+run local, at integration (`/factory-execute` does it). The trade: an indirect break shows up as a red
+check on the PR instead of locally; nothing merges past it. Fix rounds run affected tests only.
+**The browser (e2e) suite is the exception: it never runs whole per feature.** Wherever the full run
+happens, the e2e command is the specs for the screens the feature touches (and for any screen calling an
 API it changed), named in the plan; the whole e2e suite runs on a schedule against the main branch
 (before a production deploy, at the least). A slow, serial browser suite re-run whole per PR costs an
 hour or more and, in practice, its catches came from the feature's own specs. A repo whose rules say
@@ -46,16 +48,30 @@ The conductor decides when a full run happens and acts on its result, but **neve
 own context**: it hands the run to a runner (a `mechanicalModel` agent or a shell step) that writes the
 output to a log and returns counts, failing test names and the log path.
 
+**Heavy runs queue machine-wide.** Several sessions share one machine. A heavy run (a full suite, a
+browser / e2e run, a database restore or reset, a full solution build) goes through
+`${CLAUDE_PLUGIN_ROOT}/skills/factory/heavy-run.sh <label> -- '<command>'`, which holds a machine-wide
+lock (one holder; `FACTORY_HEAVY_SLOTS` allows more), prints who holds it each minute while waiting, and
+returns the command's exit code. A wait is not a hang. Lane-level unit tests of a touched class are not heavy.
+
+**Build once per code state.** An agent that runs tests more than once against unchanged code builds
+once, then runs them without rebuilding, the repo's way (its `AGENTS.md` / `CLAUDE.md` test commands,
+e.g. a `--no-build` flag on its test script). A mutation changes code, so a mutation run rebuilds only the
+project it touched where the tooling allows. A repo that documents no such way runs as today; say so at
+Gate 2 as a speed-up the repo could take.
+
 **Tests are budgeted, not maximised.** The plan sets each lane's budget: unit tests (mocking the layer
 below) only where logic is dense, property or fuzz tests there; integration tests at the boundaries that
 matter, run stage by stage as integration merges bottom-up; e2e only for the matrix's journeys. Quality
-is judged by targeted mutation of high-risk lines, not by count. The effort this saves goes to what
+is judged by targeted mutation, not by count: the lane reviews mutate their high-risk lines only on plans
+of more than three lanes; otherwise the one mutation pass is `/test-review`'s, in `/factory-fix`. The effort this saves goes to what
 found the serious bugs: adversarial review with failure-mode reasoning, and real-stack smoke and stress.
 
 **CI speed.** PR pushes run the **affected** tests (the same selection rules agents use); the full
 suites run on merge to the integration branch and nightly. Don't rerun the whole e2e suite on every push
 to a stacked branch. Where the repo's CI does not work this way yet, say so at Gate 2 rather than
-waiting on full runs per push; the feature's final full run is still CI's (below).
+waiting on full runs per push. The feature's one full run is CI's when CI runs the full suites on the
+PR; when PR CI runs only affected tests, it stays at integration (`fullRunAtIntegration: true`).
 
 **Watch for milestones, not steps.** While a workflow or CI runs, surface only lane done / blocked,
 integration, the PR, CI green or red. Every relayed step lands in this context; on a six-lane run the
@@ -72,17 +88,22 @@ Classify first. Judgment picks the route; the routes themselves are fixed.
 | `direct` | typo, copy, config, a single file with no test surface | just make the change |
 | `bugfix` | a defect with a reproducible symptom | reproduce → fix → review → ship → verify (below) |
 | `single-unit` | one handler-sized change | product brief when user-facing, plan + contracts (Gate 1), implement in-session, tests by a different subagent from the contract, `/factory-fix`, ship, verify |
-| `full` | spans layers, new tests across tiers, an auth/permission boundary, or a new screen | the whole pipeline |
+| `small` | spans layers or apps but is small: about 30 files or fewer, no migration, no new screen, no new entity, no auth or permission boundary change | product brief when user-facing, plan with contracts and the verification matrix (Gate 1), `/factory-execute` with ONE lane owning every path and `laneReview: false` (Phase 0 contracts, one builder, tests by a different agent from the contract, no lane review), one integration stage, then `/factory-fix` (the only review and the only mutation pass), stress where step 7 requires it, ship, verify, Gate 2 |
+| `full` | spans layers, new tests across tiers, an auth/permission boundary, a migration, or a new screen | the whole pipeline |
 
-State the route and the one-line reason in the run manifest. Between `single-unit` and `full`, pick
-`full`.
+State the route and the one-line reason in the run manifest. Pick the first route that fits, in table
+order; when torn between two, take the later one. Anything with a migration, a new screen, an auth
+boundary or more than about 30 files is `full`.
 
 ---
 
 ## Pipeline (`full`)
 
-1. **Baseline.** One full run before anything changes, by a runner (never in this context); record
-   counts and known failures. It is also `/factory-execute`'s pre-flight — do not run it twice.
+1. **Baseline.** CI's result for the commit the branch starts from, when the repo has CI and that run
+   is green (`gh run list --commit <base sha>`, or the repo's own way): record the run's link and counts
+   when available. Run the full suites locally, by a runner (never in this context), only when there is
+   no CI, CI did not run the suites for that commit, or it is red; then record what is red as known
+   failures. It is also `/factory-execute`'s pre-flight — do not run it twice.
    Mass-Inconclusive or mass-skipped DB tests mean Docker is down — fix that first; it is not a baseline.
 
 2. **Shape** → `/product-owner <spec> --delegated`. It reads the repo's PRDs, decisions, designs and
@@ -113,7 +134,8 @@ State the route and the one-line reason in the run manifest. Between `single-uni
 5. **Execute** → `/factory-execute`. Phase 0 contracts, parallel lanes, integration bottom-up one
    layer at a time (each stage's integration tests after its merge, fixed at the stage that failed).
    Pass the plan's Shared files that another plan owns as `foreignOwned`, and its rolling merge-ins as
-   `laneMergeIn`. Not green → read `stopped`, decide, resume.
+   `laneMergeIn`; `fullRunAtIntegration: false` when CI runs the full suites on the PR; and
+   `heavyRun` (the path of `heavy-run.sh`). Not green → read `stopped`, decide, resume.
 
 6. **Whole-diff review + fix** → `/factory-fix`. The lane reviews each saw one lane; this catches what
    only shows across them (a field dropped between two layers that are each correct, a wire name
@@ -145,7 +167,8 @@ State the route and the one-line reason in the run manifest. Between `single-uni
    browser, a GIF per flow, the database cross-checked. Fails are fixed with a regression test proven
    to fail on the old code and re-verified live; then the conductor runs `/factory-fix` over those
    fixes (fresh reviewers), pushes, and re-checks CI. **CI's run on that last push is the feature's
-   final full run**; with no CI (or a suite CI cannot run), hand that run to a runner now. The evidence
+   one full run**; with no CI (or for a suite CI cannot run) the full run was integration's, and later
+   fixes ran their affected and guard tests. The evidence
    goes to the per-branch evidence folder and is posted to the PR and the issue, as the repo's rules
    allow.
 
@@ -176,8 +199,9 @@ tests earn their keep. Collect it as the run goes, in the run manifest:
   should-fix in the `code` area from the lane reviews and the whole-diff review, each confirmed
   stress bug, each verify FAIL. For each, give the cheapest test level that should have caught it,
   when there is one.
-- **Cost**: the seconds of the baseline full run, the integration full run and CI's run on the
-  final push (`gh run view` timings, or "CI off"); the tests added (count of new test cases) and
+- **Cost**: the seconds of the baseline full run (0 when the baseline was CI's), the integration
+  full run (`null` when skipped for CI) and CI's run on the final push (`gh run view` timings, or
+  "CI off"); the tests added (count of new test cases) and
   test lines added (`git diff --numstat` over the test paths).
 
 At the docs commit before Gate 2, append one JSON line to `docs/factory/test-catches.jsonl` in the
@@ -198,7 +222,8 @@ time.
 
 ## Route `bugfix`
 
-1. **Baseline and branch** — a fresh branch off the base, suites run, before anything changes.
+1. **Baseline and branch** — a fresh branch off the base, and the baseline as in `full` step 1 (CI's
+   green run for the base commit, else a local run), before anything changes.
 2. **Reproduce on the branch, before any change.** `/factory-verify bug-before …` clicks through the
    reproduction and records a **before** GIF; write the failing regression test. No reproduction →
    stop and ask; a fix for a bug nobody can see is a guess.

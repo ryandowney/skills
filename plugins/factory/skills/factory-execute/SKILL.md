@@ -1,6 +1,6 @@
 ---
 name: factory-execute
-description: Execute an approved plan — Phase 0 writes every contract as compiling code in one commit, then parallel lanes (each in its own worktree, owning disjoint files) build, get unit tests written from the contract by a different agent within the plan's test budget, get an adversarial review with failure-mode reasoning and targeted mutation on high-risk lines, and fix; then integration merges the lanes bottom-up one layer at a time, running each stage's integration tests, and ends with the full suites and a real-stack smoke. Wraps the deterministic factory workflow. Use as the factory's build stage after the plan is approved and the branch is cut.
+description: Execute an approved plan — Phase 0 writes every contract as compiling code in one commit, then parallel lanes (each in its own worktree, owning disjoint files) build, get unit tests written from the contract by a different agent within the plan's test budget, get an adversarial review with failure-mode reasoning (and targeted mutation on high-risk lines when the plan has more than three lanes), and fix; then integration merges the lanes bottom-up one layer at a time, running each stage's integration tests, and ends with the full suites (or only the guard tests, when CI runs the full suites on the PR) and a real-stack smoke. Wraps the deterministic factory workflow. Use as the factory's build stage after the plan is approved and the branch is cut.
 ---
 
 # factory-execute — contracts first, lanes in parallel, integration layer by layer
@@ -16,7 +16,7 @@ by anyone reading the code to decide what to assert, faithfully asserts whatever
 including the parts that are wrong — and survives review because it agrees with the code. So every
 lane's tests are written by a **different agent, from the CONTRACT, without opening the
 implementation**, and an adversarial reviewer then sabotages the high-risk lines to prove the tests
-can fail.
+can fail (on a plan of three lanes or fewer that sabotage is `/test-review`'s alone, in `/factory-fix`).
 
 **A wrong shape copied upward.** If layers guess each other's shapes, a mistake at the bottom is
 built on five times. So **Phase 0 writes every contract as code first** — DTOs, interfaces, the
@@ -27,8 +27,16 @@ layer below.
 **Speed.** With contracts frozen, the layers no longer have to wait for each other: each lane runs
 build → tests → review → fix concurrently in its own worktree, unit-testing against mocks of the layer
 below, so no lane is ever blocked by a sibling's stubs. The expensive passes are spent where
-they earn it: mutation only on high-risk lines, a re-review only after a blocker fix, the full suites
-once at integration rather than at every step.
+they earn it: mutation only on high-risk lines and once per feature on small plans, a re-review only
+after a blocker fix, the full suites once per feature (CI's on the PR when the repo has CI) rather than
+at every step.
+
+**One machine, one full run.** A 27-file change once ran the 9,339-test backend suite locally twice
+(baseline and integration, about 16 minutes each, plus a re-run) and neither caught anything, while
+lane reviews and the whole-diff test review each mutated the same lines and a correctness reviewer ran
+a test class itself. With several sessions on one 16-core machine running suites, browser tests and
+compiles at once, the load average reached 50; so the baseline comes from CI, the full suites run once,
+small plans mutate once, only the test reviewer runs tests, and heavy runs queue through `heavy-run.sh`.
 
 **Tokens.** A six-lane run cost about 2.7M subagent tokens, and each resume about 2M more, because
 finished lanes redid their tests and reviews. Most of that bought nothing, so (none of it touches a
@@ -45,9 +53,11 @@ quality gate):
   and the whole-diff review still read the whole plan.
 - **Tests where they answer a question.** Agents run the tests their change can affect (the lane's
   `testCmd` is its affected tests) plus any `guardTests` whose paths they touched. The full suites run
-  twice per feature, both scheduled by the orchestrator: once at integration (mandatory — it is where
-  the lanes meet) and once at the end, which is CI's run on the PR. Each full run goes to a cheap runner
-  that writes the output to a log and returns counts and failing test names only.
+  **once per feature**: in CI on the PR when the repo's CI runs them (`fullRunAtIntegration: false`;
+  integration then runs each stage's tests and the guard tests only), else at integration. A local full
+  run goes to a cheap runner that writes the output to a log and returns counts and failing test names
+  only. Agents build once per code state and run repeat tests without rebuilding (`/factory`, "Build
+  once per code state"); heavy runs queue through `heavy-run.sh` (`/factory`, "Heavy runs").
 - **Context kept small.** Test output goes to a log and is read by `tail` / `grep`; files are read by
   section after a grep; lane reviewers see exactly their lane's diff and re-reviewers only the delta
   since the last review; result fields are capped, with the detail in the lane status file; every
@@ -82,7 +92,8 @@ real code sat blocked on stubs. So:
   orchestration/managers → API → UI, as the plan's Integration stages declare) and runs that stage's
   integration tests through the cheap runner after each merge. A failure is then in the layer just
   merged or its contract with the one below, and it is fixed there, on the review model, before
-  anything is merged on top. The full suites still run once after the last stage.
+  anything is merged on top. After the last stage come the full suites (when they run locally) or the
+  guard tests (when CI runs the full suites on the PR).
 - **The saved effort goes to what found the serious bugs**: every lane review reasons through failure
   modes (redelivery, retries and throttling, concurrency, hostile input size and shape, partial failure
   between two writes, upstream data moved or deleted), and real-stack smoke plus stress stay mandatory
@@ -100,11 +111,12 @@ decompose (mechanical model) + briefs (brief model) → Phase 0 contracts (1 com
    └─ lanes in parallel, each in its own worktree, each agent checking the lane's status file first:
         build (build model) [→ merge-in of finished lower lanes, laneMergeIn only]
           → unit + merge-stage tests from contract, within the lane's budget (build model, other agent)
-          → adversarial review + failure modes + targeted mutation (review model) → fix (build) [→ re-review if a blocker was fixed]
+          → adversarial review + failure modes [+ targeted mutation, more than three lanes] (review model) → fix (build) [→ re-review if a blocker was fixed]
+            [laneReview: false (small route, one lane): no review; a fix only for contract tests red against the lane]
    └─ integrate, bottom-up, per stage: merge its lanes → drop .factory/ → build (review model)
-        → that stage's integration tests (runner, mechanical model) → fix at this stage (review model) → re-run → next stage
-   └─ after the last stage: FULL suites once (runner) → fix what they found, re-running only those tests
-        → real-stack smoke (review model)
+        → that stage's integration tests (runner, mechanical model, via heavy-run) → fix at this stage (review model) → re-run → next stage
+   └─ after the last stage: FULL suites once (runner, via heavy-run) — or, when CI runs them on the PR, the guard tests only
+        → fix what they found, re-running only those tests → real-stack smoke (review model)
    └─ teardown (mechanical): remove every lane worktree + branch that is merged and clean; keep and report the rest
 ```
 
@@ -128,12 +140,15 @@ happen, and it goes when the PR merges.
 
 ## Steps
 
-1. **Pre-flight is the baseline run.** The conductor's baseline (one full run on the untouched feature
-   worktree, before anything changes) doubles as the pre-flight; do not run the suites a second time.
-   Hand it to a runner — a `mechanicalModel` agent or a shell step — that writes the output to a log and
-   returns counts and failing names. Anything red now is the machine's, not the feature's (missing `.env`
-   in a fresh worktree, a container down, a shared queue another worktree consumes). Fix it, or record
-   it as `knownFailures: [{ test, why }]` — never list a test the feature could break.
+1. **Pre-flight is the baseline.** The conductor's baseline doubles as the pre-flight; do not run the
+   suites a second time. It is CI's green run for the commit the branch starts from when the repo has CI
+   (`gh run list --commit <base sha>`; record the link and counts). Only with no CI, no CI run of the
+   suites for that commit, or a red one is it a local full run on the untouched feature worktree, handed
+   to a runner — a `mechanicalModel` agent or a shell step, through `heavy-run.sh` — that writes the
+   output to a log and returns counts and failing names. Anything red then is the machine's, not the
+   feature's (missing `.env` in a fresh worktree, a container down, a shared queue another worktree
+   consumes) or red on the base. Fix it, or record it as `knownFailures: [{ test, why }]` — never list a
+   test the feature could break.
 
 2. **Run the engine** and wait for its notification:
    ```
@@ -148,6 +163,10 @@ happen, and it goes when the PR merges.
      gitTrailer: "<the commit trailer lines this session requires>",
      repoRules: "<repo-specific hard rules>",
      foreignOwned: ["<every path the plan's Shared files section gives to ANOTHER plan>"],
+     fullRunAtIntegration: <false when the repo's CI runs the full suites on the PR; default true>,
+     heavyRun: "${CLAUDE_PLUGIN_ROOT}/skills/factory/heavy-run.sh",   // expanded to its absolute path
+     laneMutation: "auto",   // default: lane reviews mutate only on plans of more than three lanes; true / false force it
+     laneReview: <false only on the small route's one-lane plan; default true>,
      laneMergeIn: { "<upper lane>": ["<lower lane>"] } } })    // optional; stages and budgets come from the plan
    ```
    Models, by tier — every tier names its model, so none falls back to the session's default subagent model:
@@ -161,13 +180,22 @@ happen, and it goes when the PR merges.
    | mechanical | `mechanicalModel` (`haiku`, low effort) | decompose extraction, lane setup, teardown |
 | briefs | `briefModel` (`sonnet`) | the per-lane briefs — every lane builds from one, so completeness matters more than the saving |
 
+   | Arg (default) | Does |
+   |---|---|
+   | `fullRunAtIntegration` (`true`) | `false` when CI runs the full suites on the PR: integration runs the stage tests and the guard tests, not `testCmds`, and the result says `fullRun: { skipped: true, reason: "CI runs the full suites on the PR" }` (guard counts under `guards`). The smoke still runs. Keep `true` with no CI, or for a suite CI cannot run |
+   | `heavyRun` (none) | the absolute path of `heavy-run.sh`; the runners wrap every stage-test and full-suite command with it, and every agent its browser / e2e runs, full builds and database restores or resets. Omitted, nothing is wrapped |
+   | `laneMutation` (`"auto"`) | `auto`: lane reviews mutate their high-risk lines only when the plan has more than three lanes; with three or fewer they read and reason, return no mutations, and the one mutation pass is `/test-review`'s in `/factory-fix`. `true` / `false` force it |
+   | `laneReview` (`true`) | `false` on the `small` route: the one lane gets no review and no fix loop (only a fix for contract tests red against its code); decompose stops if the plan has more than one lane |
+
    **`laneReviewModel` is an experiment, opt-in.** Setting it cheaper than `reviewModel` splits the lane
    review in two, run in sequence: the cheaper model reads and reports, then a `reviewModel` pass runs the
-   high-risk mutations. The mutation checks and the whole-diff review in `/factory-fix` always stay on
+   high-risk mutations (with no lane mutation, the cheaper model's reading pass is the whole lane
+   review). The mutation checks and the whole-diff review in `/factory-fix` always stay on
    `reviewModel`. Measure before keeping it: compare the lane findings, and what the whole-diff review
    then catches that the lanes missed, against runs without it.
 
-   `testCmds` are the full suites; only the engine's integration runner runs them. The browser (e2e)
+   `testCmds` are the full suites; only the engine's integration runner runs them, and not at all with
+   `fullRunAtIntegration: false`. The browser (e2e)
    entry is the exception: the specs for the screens the feature touches (the plan's e2e specs, plus
    any screen calling an API it changed), never the whole browser suite, which runs on a schedule
    against main (see `/factory`, "Test runs"), unless the repo's rules say otherwise. `guardTests` are
@@ -230,7 +258,7 @@ happen, and it goes when the PR merges.
    | `decompose` (`stageErr` / `mergeErr`) | a lane is in no integration stage or in two, or `laneMergeIn` names an unknown lane, a later-stage lane or a cycle | fix the plan's Integration stages or lane map |
    | `contracts` | Phase 0 could not make it build, or made no commit | read its issues; usually a plan gap |
    | `integration` (`stage`) | that stage stayed red after `maxStageFixRounds`, its merge failed, or its tests could not run (`infraDown`) | nothing above it was merged. Read `stages` (counts, failing names, log glob) and judge it at that layer; fix on the feature branch (or the machine) and resume with `retryStages: { "<stage>": 1 }` (it re-runs that stage's merge and its tests) — without it the cached result replays. Lanes above it are kept by teardown, unmerged |
-   | `integration` not done, `fullRun.infraDown` | the full suites never really ran (a container down, a suite that could not start) | fix the machine, then resume with `retryStages: { "full": 1 }`; the logs are at `logs` |
+   | `integration` not done, `fullRun.infraDown` (or `fullRun.guards.infraDown`) | the full suites (or the guard tests) never really ran (a container down, a suite that could not start) | fix the machine, then resume with `retryStages: { "full": 1 }`; the logs are at `logs` |
    | `lanes-setup` | worktrees could not be created | read its summary; usually the worktree helper or a leftover worktree |
    | `lanes` | a lane is blocked — see each lane's `summary`, counts and `statusFile` | judge it from the feature worktree, never by `cd`-ing the session into the lane worktree: read the lane's files and status file by absolute path, its commits by branch name (`git log` / `git diff <feature branch>...<lane branch>`), and its uncommitted state through a subagent (step 2, "Stay in the feature worktree"). Confirm `pwd` is the feature worktree before you resume. A summary saying **a review left a mutation in the tree** means sabotaged code may be in that worktree: **inspect `git diff` there before anything else**. Otherwise fix by hand on the lane branch, commit, and resume with `acceptedLanes: ["<key>"]` added — a blocked result is cached, so a plain resume just stops again |
 
@@ -265,19 +293,22 @@ happen, and it goes when the PR merges.
    note that changes a contract as a question for the user.
 
    When `green: true`, spot-check without running suites in your own context: compare the integration
-   counts with the baseline (a runner ran them; the logs are at `logs`). `git ls-files .factory` on the feature
+   counts with the baseline (a runner ran them; the logs are at `logs`) — or, when `fullRun.skipped`, the
+   stage and guard counts, leaving the full-suite comparison to CI's run on the PR. `git ls-files .factory` on the feature
    branch prints nothing. A suite that grew by far more than the plan's budgets add up to means a
    lane wrote mechanical cases; one that grew by less means a lane skipped contract lines.
 
-   The lanes mutate only their high-risk lines. The full mutation pass — every `MUST` and `ORDER` line —
-   is `/test-review`'s, inside `/factory-fix`. Do not drop it because the lanes "already mutated".
+   The lanes mutate only their high-risk lines, and only on plans of more than three lanes (`laneMutation`).
+   The full mutation pass — every `MUST` and `ORDER` line — is `/test-review`'s, inside `/factory-fix`; on
+   smaller plans it is the only one. Do not drop it because the lanes "already mutated".
 
 ## Output
 
-Per-lane status and finding counts, the mutation counts (killed · survived; the lines are in the status files), each
-integration stage's result and fix rounds, the integration test counts against the baseline, the smoke results, and which contract lines are covered and which are not.
+Per-lane status and finding counts, the mutation counts (killed · survived; the lines are in the status files; 0 · 0
+when the lanes did not mutate), each integration stage's result and fix rounds, the integration test counts against
+the baseline (or "full run skipped: CI runs it on the PR"), the smoke results, and which contract lines are covered and which are not.
 Also the workflow's `testCatches` (every red test whose cause an agent found, by cause `code` / `test` / `flaky`
-and by level, with the first 40 items) and each suite's `seconds` in the full run: the conductor sums them across
+and by level, with the first 40 items) and each suite's `seconds` in the full run, when it ran here: the conductor sums them across
 the run (see `/factory` "Measuring the tests"). If not
 green, say exactly what is red and hand the decision back — **do not loop blindly**.
 
@@ -285,5 +316,6 @@ green, say exactly what is red and hand the decision back — **do not loop blin
 
 - `single-unit` work skips the engine: write the contracts, implement, have a *different* subagent
   write the tests from the contract, review, then `/factory-fix`.
+- `small` work runs the engine with one lane, one stage and `laneReview: false`; `/factory-fix` is its review.
 - A lane that cannot finish should stop and report. A half-built lane that is reviewed and tested is
   more useful than three unreviewed ones.

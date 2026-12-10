@@ -19,11 +19,14 @@ instead of opening one, and say so rather than silently following this skill's d
 
 ## Steps
 
-0. **No local full run when CI runs the suites.** The feature's final full run is CI's, on the PR
-   (the first was at integration); `/factory-fix` and `/factory-verify` ran only what they touched.
-   Run locally only the suites CI cannot run, or all of them when the repo has no CI — and then hand
-   the run to a runner (a Haiku agent or a shell step that writes the output to a log and returns
-   counts and failing names), never in this context. Anything red stops the ship. Check
+0. **No local full run when CI runs the suites.** The full suites run once per feature, and when CI
+   runs them that run is CI's, on the PR — integration ran only its stage and guard tests, and
+   `/factory-fix` and `/factory-verify` ran only what they touched. An indirect break therefore shows up
+   here as a red check, not earlier; nothing merges past it. With no CI, or for a suite CI cannot run,
+   the full run was integration's (`/factory-execute`); run it here only when the branch skipped
+   `/factory-execute` (standalone) — through a runner (a Haiku agent or a shell step that writes the
+   output to a log and returns counts and failing names, via `heavy-run.sh`), never in this context.
+   Anything red stops the ship. Check
    `git ls-files .factory` prints nothing — the factory's lane scaffolding never ships; if it is
    there, `git rm -r .factory` and commit.
 
@@ -44,7 +47,8 @@ instead of opening one, and say so rather than silently following this skill's d
    subagent (Haiku, low effort) that reports only the final state and the failing job names, so the
    wait costs nothing; read the failing job's log by `grep` / `tail` (`gh run view --log-failed`
    piped to a file), not whole, and decide fixes yourself. On failure, fix on the branch, run the
-   affected tests, push, re-poll — CI's next run is the full one.
+   affected tests, push, re-poll — CI's next run is the full one. A red full-suite check is the
+   indirect break integration no longer looks for locally: fix it like any other failure.
 
    **CI speed.** PR pushes should run the affected tests (the selection agents use: changed projects
    and their contract dependents, `vitest related`, Playwright `--only-changed`); the full suites run on

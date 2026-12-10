@@ -82,6 +82,10 @@ It does what the Chrome extension cannot: a true 390 px width, reduced motion sw
 never a paused background tab, and a video of every flow. Use the Chrome extension (below) only when the
 repo has no Playwright, when Playwright cannot sign in, or for a quick exploratory look.
 
+**Browser runs are heavy.** Run each flow script through
+`${CLAUDE_PLUGIN_ROOT}/skills/factory/heavy-run.sh verify-<SLUG>-NN -- '<command>'` so it queues behind
+other sessions' suites and browser runs (`/factory`, "Heavy runs"); so does any database reset for seeding.
+
 **Delegate the click-through to one subagent** (`model: "sonnet"`: it drives scripts and reports, the
 verdicts are checked against the matrix) with the matrix, the environment notes and the rules
 below, so thousands of lines of page output stay out of the orchestrator's context. It returns the
@@ -161,8 +165,8 @@ For each FAIL, and each PARTIAL that is a real defect:
    passes on the old code does not cover the bug: say so instead of claiming coverage. Some bugs only
    reproduce in a real browser (router timing, focus, animation): swap the old file in the same way,
    reproduce it live, restore, and record that instead.
-3. Run the tests the fix touches, output to a log read by `tail` / `grep` (not the full suites — CI's
-   run on the pushed fix is the final one), then
+3. Run the tests the fix touches, output to a log read by `tail` / `grep` (not the full suites — they
+   run once per feature, in CI on the pushed fix when the repo has CI), then
    **re-verify that path live** and re-record its GIF.
 4. Inside the factory, the fixes then go through `/factory-fix` (fresh reviewers), and are pushed with
    CI re-checked, before Gate 2.

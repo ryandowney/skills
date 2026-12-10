@@ -1,15 +1,15 @@
 export const meta = {
   name: 'factory-execute',
-  description: 'Factory build engine: contracts as code first, then parallel lanes in their own worktrees (build, unit tests from the contract, adversarial review, fix), then a bottom-up integration that merges one layer at a time and runs its integration tests, then the full suites once.',
+  description: 'Factory build engine: contracts as code first, then parallel lanes in their own worktrees (build, unit tests from the contract, adversarial review, fix), then a bottom-up integration that merges one layer at a time and runs its integration tests, then the full suites once (or, when CI runs them on the PR, the guard tests).',
   phases: [
     { title: 'Decompose', detail: 'read the Phase 0 file list, the lane map and the integration stages from the plan; check lane ownership is disjoint, claims no foreign-owned file, and every lane sits in exactly one stage; write one brief per lane' },
     { title: 'Contracts', detail: 'Phase 0: every contract, DTO, migration and compiling shell, one commit' },
     { title: 'Lanes setup', detail: 'one worktree + branch per lane, all from the contracts commit' },
     { title: 'Build', detail: 'each lane implements against the frozen contracts (build model); a lane with laneMergeIn then pulls in its finished lower lanes' },
     { title: 'Tests', detail: "tests written from the CONTRACT by a different agent, within the plan's test budget, without reading the implementation" },
-    { title: 'Review', detail: 'adversarial review of code AND tests, with failure-mode reasoning and targeted mutation on high-risk lines' },
+    { title: 'Review', detail: 'adversarial review of code AND tests, with failure-mode reasoning, and targeted mutation on high-risk lines when the plan has more than three lanes' },
     { title: 'Fix', detail: 'fix confirmed findings; re-review only when a blocker was fixed' },
-    { title: 'Integrate', detail: "merge bottom-up one stage at a time, running that stage's integration tests (cheap runner) and fixing at the stage that failed; then drop .factory/, full suites once, fix, real-stack smoke" },
+    { title: 'Integrate', detail: "merge bottom-up one stage at a time, running that stage's integration tests (cheap runner) and fixing at the stage that failed; then drop .factory/, full suites once (guard tests only when CI runs the full suites), fix, real-stack smoke" },
     { title: 'Teardown', detail: 'remove every lane worktree and branch that is fully merged and clean; keep and report the rest' },
   ],
 }
@@ -22,10 +22,16 @@ export const meta = {
 //   baseline:       what was green/red before anything changed (suite counts, known failures)
 //   knownFailures:  [{ test, why }] — red on the baseline for a reason that is this machine's, not the code's
 //   buildCmds:      shell commands that must succeed for "it builds" (e.g. ["dotnet build src/App.sln", "cd app && npm run check"])
-//   testCmds:       shell commands for the FULL suites. The engine runs them once, at integration, through a cheap
-//                   runner agent; no other agent runs them. The final full run is CI's on the PR (see /factory-ship).
-//                   The browser (e2e) entry names only the specs for the screens the feature touches, never the
-//                   whole browser suite: that runs on a schedule against main (see /factory, "Test runs").
+//   testCmds:       shell commands for the FULL suites. With fullRunAtIntegration (the default) the engine runs them
+//                   once, at integration, through a cheap runner agent; no other agent runs them. The browser (e2e)
+//                   entry names only the specs for the screens the feature touches, never the whole browser suite:
+//                   that runs on a schedule against main (see /factory, "Test runs").
+//   fullRunAtIntegration: default true. false when the repo's CI runs the full suites on the PR: integration then runs
+//                   each stage's tests and the guard tests, not testCmds, and the result says fullRun.skipped. The
+//                   smoke still runs. A repo with no CI, or a suite CI cannot run, keeps it true.
+//   heavyRun:       optional absolute path of the factory's heavy-run.sh (machine-wide queue). Given, the runners wrap
+//                   every stage-test and full-suite command with it, and every agent wraps browser/e2e runs, full builds
+//                   and database restores or resets. Omitted, nothing is wrapped (the behaviour before it existed).
 //   guardTests:     optional [{ when: [path globs], cmd }] — always-run tests for breakage impact analysis misses
 //                   (reflection-based handler resolution, migrations / model snapshot, DI registration, config). Every
 //                   agent that runs tests runs each guard whose globs match a path it changed. From the plan's Guard
@@ -53,6 +59,12 @@ export const meta = {
 //   briefModel:     model that writes the per-lane briefs. Default 'sonnet' — every lane builds from its brief, so a
 //                   dropped contract line there costs more than the step saves on a cheaper model.
 //   maxReviewRounds: re-reviews after a blocker fix, per lane (default 1)
+//   laneMutation:   "auto" (default) | true | false. auto = lane reviews mutate their high-risk lines only when the plan has
+//                   more than three lanes; with three or fewer they read and reason only, and the one mutation pass is
+//                   /test-review's in /factory-fix. true / false force it.
+//   laneReview:     default true. false (the `small` route: a one-lane plan only; decompose stops otherwise) skips the
+//                   lane review and its fix loop; a lane whose contract tests fail against its code still gets one fix
+//                   pass for those, unreviewed. The whole-diff /factory-fix is then the only review.
 //   lanes:          optional — skip extraction and use this lane map ([{ key, name, owns:[paths], planSection, testCmd,
 //                   budget, mergeIn }]); briefs are still written from the plan. A lane's testCmd is its AFFECTED tests (its
 //                   test projects or classes, `vitest related`, its e2e specs), never a full suite; omitted, the lane picks
@@ -111,6 +123,13 @@ const WT_CMD = A.worktreeCmd || 'git worktree add {path} -b {branch} {start}'
 const TD_CMD = A.teardownCmd || 'git worktree remove {path}'
 const RULE_FILES = A.houseRules || 'House rules: read AGENTS.md (or CLAUDE.md) at the repo root and in any directory you edit; they win over habit.'
 const GUARDS = A.guardTests || []
+// The full suites run once per feature. When CI runs them on the PR that run is CI's, and integration skips its own.
+const FULL_RUN = A.fullRunAtIntegration !== false
+// Machine-wide queue for heavy runs: several sessions on one machine running suites, browser tests and compiles at once
+// drove the load average to 50. Only embedded when the conductor passes the script's path.
+const HEAVY = A.heavyRun || ''
+const heavyCmd = label => `\`${HEAVY} ${label} -- '<cmd>' > <log> 2>&1\` (the command as ONE quoted argument; escape any ' in it)`
+const NO_LANE_REVIEW = A.laneReview === false
 if (GUARDS.some(g => !g || !Array.isArray(g.when) || g.when.length === 0 || !g.cmd)) {
   throw new Error('factory-execute: every guardTests entry needs when: [path globs] and cmd')
 }
@@ -146,9 +165,9 @@ Commit messages: one plain-language sentence saying what changed${A.gitTrailer ?
 ${KNOWN ? `These tests were red on the baseline for a machine reason, not the code — set them aside and say so:\n${KNOWN}` : ''}`
 
 // Test-run policy. In the overnight run agents ran the full suites 5–6 times per PR and read the output each time. Now
-// agents run only what their change can affect; the engine owns the full runs (integration here, CI on the PR at the
-// end) and hands them to a cheap runner. Impact analysis misses indirect breakage, so guard tests always run on a
-// matching path, and the integration full run and CI catch the rest.
+// agents run only what their change can affect; the full suites run once per feature, in CI on the PR when the repo
+// has CI that runs them, else here at integration through a cheap runner. Impact analysis misses indirect breakage,
+// so guard tests always run on a matching path, and that one full run catches the rest.
 const TESTS = `
 TESTS — unless your job says you are the suite runner, never run the full suites: the orchestrator schedules those.
 Run the AFFECTED tests, chosen from what you changed (\`git diff --name-only\`):
@@ -161,7 +180,12 @@ Run the AFFECTED tests, chosen from what you changed (\`git diff --name-only\`):
 ${GUARDS.length ? `GUARD TESTS catch what impact analysis misses (reflection-based resolution, the migration and model snapshot, DI
 registration, config). Whenever you run tests, also run each guard whose globs match a path you changed:
 ${GUARDS.map(g => `- ${g.when.join(', ')} → ${g.cmd}`).join('\n')}` : ''}
-Test output never enters your context whole: mkdir -p ${RUN_DIR}/logs and run every test command as
+BUILD ONCE PER CODE STATE: when you run tests more than once against unchanged code, build once, then run them without
+rebuilding, the repo's way (AGENTS.md / CLAUDE.md name it, e.g. a --no-build flag on its test script); where the repo
+names no way, run as usual. A mutation changes code: rebuild only the project it touched where the tooling allows.
+${HEAVY ? `HEAVY RUNS queue machine-wide: a browser / e2e run, a full solution build, a database restore or reset, a full suite.
+Run each as ${heavyCmd('<label>')}; a wait for the lock is not a hang. Your affected unit tests are not heavy.
+` : ''}Test output never enters your context whole: mkdir -p ${RUN_DIR}/logs and run every test command as
 \`<cmd> > ${RUN_DIR}/logs/<label>.log 2>&1\`, then read only the summary and the failures (\`tail -n 40\`,
 \`grep -inE "fail|error" <log> | head -50\`). Report counts, failing test names and the log path, never pasted output.
 TEST CATCHES — this run measures what the tests are worth, so record honestly; an empty list is a valid answer.
@@ -323,6 +347,15 @@ D.lanes.forEach((a, i) => D.lanes.slice(i + 1).forEach(b => a.owns.forEach(pa =>
   if (clash(norm(pa), norm(pb))) overlaps.push(`${a.key}:${pa} <-> ${b.key}:${pb}`)
 }))))
 if (overlaps.length) return { stopped: { step: 'decompose', reason: "lane ownership overlaps — fix the plan's lane map", overlaps } }
+if (NO_LANE_REVIEW && D.lanes.length > 1) return { stopped: { step: 'decompose', reason: 'laneReview: false is for a one-lane (small route) plan; this plan has ' + D.lanes.length + ' lanes' } }
+// Lane-level mutation pays on big plans. On three lanes or fewer it duplicated /test-review's pass in /factory-fix,
+// which mutates every MUST and ORDER line over the whole diff anyway, so there the lanes read and reason only.
+const LANE_MUT = A.laneMutation === true || A.laneMutation === 'true' ? true
+  : A.laneMutation === false || A.laneMutation === 'false' ? false
+  : D.lanes.length > 3
+// Two review passes (a cheaper reader, then mutations on reviewModel) only when there is a mutation pass to split off.
+const TWO_PASS = SPLIT_REVIEW && LANE_MUT
+log(`Lane review: ${NO_LANE_REVIEW ? 'off (laneReview: false)' : LANE_MUT ? 'with targeted mutation' : 'reading only, no mutation (three lanes or fewer)'}`)
 // The same rule one level up: a file a sibling plan owns is built once, there. Two stacked PRs each building and
 // hardening their own copy of one shared file is what this prevents — so a lane that claims one stops the run.
 const foreign = []
@@ -473,7 +506,7 @@ const laneRule = l => `Work ONLY in ${wt(l)} (branch ${br(l)}) — cd there firs
 contract file, or anything under .factory/ except your lane's status file; mock the layer below as the plan says
 (a lane merged into yours is real code: use it, never edit it).
 Your tests are this lane's AFFECTED tests: ${l.testCmd || 'chosen by the TESTS rules above for the paths you changed (your brief names the projects and specs)'},
-plus every guard test whose globs match a path you changed. Never the full suites: they run at integration.`
+plus every guard test whose globs match a path you changed. Never the full suites: they run once per feature, at integration or in CI.`
 
 // Each lane keeps a status file on its own branch. A resume used to cost as much as the run: one changed prompt upstream
 // re-ran every lane's tests and review, because each prompt embedded the previous agent's free-text summary. Now
@@ -522,7 +555,10 @@ FIRST run the lane's affected tests unmodified and note which are already red. T
 tests that cover it (the affected tests, narrowed to the covering test class where one exists),
 record killed=true ONLY if a test that was green went red (an already-red test proves nothing), then restore the file
 with \`git checkout -- <file>\`. Mutate nothing else. (The full MUST/ORDER mutation pass happens later, in /factory-fix
-→ /test-review; this one covers the lines where a miss is costly.)` : 'Do not mutate anything: a separate pass on the review model mutates the high-risk lines after you. Return no mutations.'}
+→ /test-review; this one covers the lines where a miss is costly.)` : LANE_MUT ? 'Do not mutate anything: a separate pass on the review model mutates the high-risk lines after you. Return no mutations.'
+  : `Do not mutate anything and return no mutations: on a plan this size the one mutation pass is /test-review's, in
+/factory-fix, over every MUST and ORDER line. Instead reason, for each high-risk line your brief lists, how it could be
+wrong and whether a test would go red; a line no test would catch is a finding (area tests).`}
 Only findings you verified by reading the code, with file and line. verdict "pass" only with no blockers or should-fixes${opts.mutate ? '\nand no surviving mutation on a high-risk line' : ''}. Edit nothing but the status file; finish with a clean tree (treeClean).
 ${deferredNote(opts.deferred)}
 ${opts.prev ? `This is a RE-REVIEW after "${opts.fix}". The previous review is recorded as ${recordsOf(opts.prev)} in the status file
@@ -548,6 +584,8 @@ ${ledger(l, stage)}`
 const laneReview = async (l, stage, opts) => {
   const label = stage === 'review' ? `${l.key}: review` : `${l.key}: re-${stage}`
   const ph = stage === 'review' ? 'Review' : 'Fix'
+  // No lane mutation: the whole review is the reading pass, on laneReviewModel (= reviewModel unless split).
+  if (!LANE_MUT) return agent(reviewPrompt(l, stage, { ...opts, mutate: false }), { label, phase: ph, schema: REVIEW, ...LANE_REVIEW })
   if (!SPLIT_REVIEW) return agent(reviewPrompt(l, stage, { ...opts, mutate: true }), { label, phase: ph, schema: REVIEW, ...REVIEWM })
   const read = await agent(reviewPrompt(l, stage, { ...opts, mutate: false }), { label, phase: ph, schema: REVIEW, ...LANE_REVIEW })
   if (!read) return null
@@ -560,7 +598,7 @@ const laneReview = async (l, stage, opts) => {
     treeClean: read.treeClean !== false && mut.treeClean !== false,
   }
 }
-const recordsOf = stage => SPLIT_REVIEW ? `"${stage}" and "${stage}-mutations"` : `"${stage}"`
+const recordsOf = stage => TWO_PASS ?`"${stage}" and "${stage}-mutations"` : `"${stage}"`
 
 // Rolling merge-in (laneMergeIn). Unit tests that mock the layer below never wait on a sibling lane, but a long-running
 // upper lane can still do better than mocks: once a lower lane has finished review clean, it pulls that branch in and
@@ -639,6 +677,26 @@ const finishLane = async ({ review, tested, built, merged }, l) => {
   const stop = (summary, extra) => ({ status: 'blocked', summary: clip(summary), notes, deferred, mergedIn, catches, ...extra })
   if (!built || built.status !== 'done') return stop(`build did not finish: ${built ? built.summary : 'no result'}`)
   if (!tested || tested.status !== 'done') return stop(`tests were not written: ${tested ? tested.summary : 'no result'}`)
+  // laneReview: false (the small route's one lane): no lane review, no findings, no mutations. The whole-diff /factory-fix
+  // is the review. Contract tests red against this lane's code still get one fix pass, since nothing else would see them
+  // before integration.
+  if (NO_LANE_REVIEW) {
+    const red = tested.failing || []
+    if (!red.length) return { status: 'done', summary: 'no lane review (laneReview: false); /factory-fix reviews the whole diff', notes, deferred, mergedIn, catches }
+    const fix = await agent(`${LANE_COMMON(l)}
+YOUR JOB: fix ${l.name}. ${laneRule(l)}
+There is no lane review. Contract tests failing against this lane's code: ${JSON.stringify(red)} (test, expected and actual
+are in ${statusFile(l)}, the "tests" record). Make them pass by fixing the code, unless a test is genuinely wrong against the
+contract (then fix the test and say so in issues). Leave deferred tests alone. Run the build and the affected tests
+(plus matching guard tests); list any still red in failing. Commit. Return the sha and counts.
+${ledger(l, 'fix-1')}`,
+      { label: `${l.key}: fix r1`, phase: 'Fix', schema: STAGE, ...BUILD })
+    if (!fix || fix.status !== 'done') return stop(`fix did not finish: ${fix ? fix.summary : 'no result'}`, { failing: red.length })
+    notes += (fix.issues || []).length
+    catches.push(...(fix.testCatches || []))
+    if ((fix.failing || []).length) return stop('contract tests still red after the fix — judge them', { failing: fix.failing.length })
+    return { status: 'done', summary: `fixed ${red.length} failing contract test(s); no lane review (laneReview: false)`, notes, deferred, mergedIn, catches }
+  }
   let rv = review
   let rvStage = 'review'
   let failing = tested.failing || []
@@ -655,7 +713,7 @@ const finishLane = async ({ review, tested, built, merged }, l) => {
     const fixStage = `fix-${round + 1}`
     const fix = await agent(`${LANE_COMMON(l)}
 YOUR JOB: fix ${l.name}. ${laneRule(l)}
-What to fix is recorded in ${statusFile(l)}, in the ${recordsOf(rvStage)} record${SPLIT_REVIEW ? 's' : ''} (and "open"): ${must.length} blocker/should-fix finding(s)
+What to fix is recorded in ${statusFile(l)}, in the ${recordsOf(rvStage)} record${TWO_PASS ? 's' : ''} (and "open"): ${must.length} blocker/should-fix finding(s)
 (skip nits) and ${survivors.length} mutation(s) with killed=false. Contract tests failing against this lane's code: ${JSON.stringify(failing)}.
 Confirm each finding is real before changing anything; one that is not real goes in issues with the reason.
 Test findings are fixed by writing tests that CAN fail, never by weakening or deleting an assertion. A surviving
@@ -696,7 +754,7 @@ ${ledger(l, 'build')}`,
   ({ built, merged }, l) => agent(testsPrompt(l, merged), { label: `${l.key}: tests`, phase: 'Tests', schema: STAGE, ...BUILD })
     .catch(() => null).then(tested => ({ built, merged, tested })),
 
-  ({ built, merged, tested }, l) => laneReview(l, 'review', { deferred: (tested && tested.deferred) || [] })
+  ({ built, merged, tested }, l) => (NO_LANE_REVIEW ? Promise.resolve(null) : laneReview(l, 'review', { deferred: (tested && tested.deferred) || [] }))
     .catch(() => null).then(review => ({ review, tested, built, merged })),
 
   async (prev, l) => {
@@ -783,7 +841,8 @@ Run no tests: a runner runs this stage's integration tests next. Return the sha.
   const run = n => agent(`${SHARED}
 YOUR JOB: you are the suite runner for integration stage "${s.key}" (run ${n}${attempt ? `, attempt ${attempt}` : ''}), in ${repoDir} on ${featureBranch}.
 ${IN_REPO}
-You judge nothing and fix nothing. mkdir -p ${RUN_DIR}/logs, then run each command in order as
+${HEAVY ? `Every command below is HEAVY: run it as ${heavyCmd(`stage-${s.key}`)}, <log> being the log named for it.
+` : ''}You judge nothing and fix nothing. mkdir -p ${RUN_DIR}/logs, then run each command in order as
 \`<cmd> > ${RUN_DIR}/logs/stage-${s.key}-r${n}-<i>.log 2>&1\` (i = its number below):
 ${cmds.map((c, i) => `${i + 1}. ${c}`).join('\n') || '(no stage commands)'}
 ${due.length ? `Then run each of these tests, deferred in their lanes until the code they reach was merged, with its lane's affected-test
@@ -864,37 +923,46 @@ if (stageStop) {
     teardown: await teardown(`integration stopped at stage ${stageStop.stage}`) }
 }
 
-// The full suites run once here, after the last stage: mandatory, the one point that sees every lane together, and what
-// catches a break outside every stage's selection. A cheap runner runs them, so thousands of lines of output land in a
-// log, not in the integrator's context or ours.
+// The full suites run once per feature. Without CI (fullRunAtIntegration, the default) that run is here, after the last
+// stage: the one point that sees every lane together, and what catches a break outside every stage's selection. With
+// CI running them on the PR it is CI's, and integration runs only the guard tests here: an indirect break then shows up
+// as a red check on the PR instead of locally, and nothing merges past it. Either way a cheap runner runs them, so
+// thousands of lines of output land in a log, not in the integrator's context or ours.
 const fullAttempt = (A.retryStages || {}).full || 0
-const full = await agent(`${SHARED}
-YOUR JOB: you are the suite runner${fullAttempt ? ` (attempt ${fullAttempt})` : ''}. Run the FULL suites once, in ${repoDir} (on ${featureBranch}), after every lane was
+const GUARD_CMDS = [...new Set(GUARDS.map(g => g.cmd))]
+const RUN_CMDS = FULL_RUN ? (A.testCmds || []) : GUARD_CMDS
+const LOG = FULL_RUN ? 'integration' : 'guard'
+const full = !FULL_RUN && !GUARD_CMDS.length ? null : await agent(`${SHARED}
+YOUR JOB: you are the suite runner${fullAttempt ? ` (attempt ${fullAttempt})` : ''}. Run the ${FULL_RUN ? 'FULL suites' : 'guard tests'} once, in ${repoDir} (on ${featureBranch}), after every lane was
 merged. ${IN_REPO}
-You judge nothing and fix nothing. mkdir -p ${RUN_DIR}/logs, then run each command in order as
-\`<cmd> > ${RUN_DIR}/logs/integration-<n>.log 2>&1\` (n = its number below):
-${(A.testCmds || []).map((c, i) => `${i + 1}. ${c}`).join('\n') || `1. ${TEST_CMDS}`}
+${HEAVY ? `Every command below is HEAVY: run it as ${heavyCmd(LOG)}, <log> being the log named for it.
+` : ''}You judge nothing and fix nothing. mkdir -p ${RUN_DIR}/logs, then run each command in order as
+\`<cmd> > ${RUN_DIR}/logs/${LOG}-<n>.log 2>&1\` (n = its number below):
+${RUN_CMDS.map((c, i) => `${i + 1}. ${c}`).join('\n') || `1. ${TEST_CMDS}`}
 Read each log only with tail / grep, for its counts and the names of failing tests — never whole. Time each command (\`date +%s\` before and after) and report its seconds. Mark infraDown when a
 suite could not start or a wave of DB tests came back Inconclusive or skipped: that is a broken run, not a result.`,
-  { label: 'integrate: full suites', phase: 'Integrate', schema: SUITES, ...MECH })
+  { label: FULL_RUN ? 'integrate: full suites' : 'integrate: guard tests', phase: 'Integrate', schema: SUITES, ...MECH })
 
+const ran = FULL_RUN || GUARD_CMDS.length > 0
 const suiteCounts = full ? full.suites.map(x => `${x.cmd}: ${x.passed} passed, ${x.failed} failed${x.skipped ? `, ${x.skipped} skipped` : ''}`).join('; ') : ''
-const integration = !full ? { status: 'blocked', summary: 'the suite runner returned nothing' }
-  : full.infraDown ? { status: 'blocked', summary: `the full suites did not really run (infrastructure down) — logs in ${RUN_DIR}/logs` }
+const step1 = !full ? `1. The full suites do NOT run here: CI runs them on the PR. Baseline: ${A.baseline || 'not recorded'}.`
+  : `1. A runner just ran the ${FULL_RUN ? 'full suites' : 'guard tests (the full suites do NOT run here: CI runs them on the PR)'}; do NOT run them again. Counts: ${suiteCounts}.
+   Failing (${full.failingTotal}): ${JSON.stringify(full.failing)}${full.failingTotal > full.failing.length ? ' and more — grep the logs for "fail"' : ''}.
+   Logs: ${RUN_DIR}/logs/${LOG}-*.log — grep them for a failure's message, never read one whole.
+   Baseline: ${A.baseline || 'not recorded'}. Fix failures this feature caused; a failure that also fails on the base
+   branch is noted, not fixed. After a fix, re-run only the tests that failed and the affected tests for what you
+   changed (plus matching guard tests), never the full suites.
+   ${FULL_RUN && deferredAll.length ? `These tests were deferred in their lanes because the code they reach was still a stub, and ran green at the stage
+   that merged it; they MUST still pass — one red here is a real failure, fix it like any other: ${deferredAll.join('; ')}.` : ''}
+   ${FULL_RUN && misplacedRows.length ? `These tests were misplaced (a lower stage's filter selected them before the lane they enter through was merged);
+   they MUST pass now like any other: ${misplacedRows.map(r => r.test).join('; ')}.` : ''}`
+const integration = ran && !full ? { status: 'blocked', summary: 'the suite runner returned nothing' }
+  : ran && full.infraDown ? { status: 'blocked', summary: `the ${FULL_RUN ? 'full suites' : 'guard tests'} did not really run (infrastructure down) — logs in ${RUN_DIR}/logs` }
   : await agent(`${COMMON}
 YOUR JOB: finish integration, in ${repoDir} on ${featureBranch} (lanes merged at ${merged.commit} in ${STAGES.length} stage(s):
 ${STAGES.map(s => s.key).join(' → ')}; each stage's integration tests already ran green).
 ${IN_REPO}
-1. A runner just ran the full suites; do NOT run them again. Counts: ${suiteCounts}.
-   Failing (${full.failingTotal}): ${JSON.stringify(full.failing)}${full.failingTotal > full.failing.length ? ' and more — grep the logs for "fail"' : ''}.
-   Logs: ${RUN_DIR}/logs/integration-*.log — grep them for a failure's message, never read one whole.
-   Baseline: ${A.baseline || 'not recorded'}. Fix failures this feature caused; a failure that also fails on the base
-   branch is noted, not fixed. After a fix, re-run only the tests that failed and the affected tests for what you
-   changed (plus matching guard tests): the next full run is CI's, on the PR.
-   ${deferredAll.length ? `These tests were deferred in their lanes because the code they reach was still a stub, and ran green at the stage
-   that merged it; they MUST still pass — one red here is a real failure, fix it like any other: ${deferredAll.join('; ')}.` : ''}
-   ${misplacedRows.length ? `These tests were misplaced (a lower stage's filter selected them before the lane they enter through was merged);
-   they MUST pass now like any other: ${misplacedRows.map(r => r.test).join('; ')}.` : ''}
+${step1}
 2. Real stack: start it the way AGENTS.md / CLAUDE.md says, apply the migration, and run the smoke steps:
    ${D.smoke || 'create, read, update and delete through the real API for each new endpoint, checking every response'}.
    Never hardcode a port or URL: derive them for THIS worktree from the repo's own env / port mechanism (its dev
@@ -916,7 +984,9 @@ return {
   stages: stageRuns,
   integration: integration && { status: integration.status, commit: integration.commit || (merged && merged.commit),
     summary: clip(integration.summary), tests: clip(integration.tests || suiteCounts, 400),
-    fullRun: full && { suites: full.suites, failingTotal: full.failingTotal, infraDown: full.infraDown },
+    fullRun: FULL_RUN ? full && { suites: full.suites, failingTotal: full.failingTotal, infraDown: full.infraDown }
+      : { skipped: true, reason: 'CI runs the full suites on the PR',
+        ...(full ? { guards: { suites: full.suites, failingTotal: full.failingTotal, infraDown: full.infraDown } } : {}) },
     issues: (integration.issues || []).slice(0, 12).map(i => clip(i, 300)) },
   ...(misplacedRows.length ? { misplaced: misplacedRows.map(r => `${r.test} (stage ${r.stage}, enters via ${r.entersVia})`) } : {}),
   logs: `${RUN_DIR}/logs`,
