@@ -322,6 +322,12 @@ const SUITES = {
   },
 }
 
+// A runner result proves nothing when a command is missing from it or came back with no counts at all: the command
+// did not run (killed, timed out, never started). That is a broken run, never a pass. Seen in practice: a stage whose
+// Playwright run died reported "0 passed, 0 failed" and was counted green.
+const notRun = (r, cmds) => !!r && (cmds || []).length > 0 &&
+  (r.suites.length < cmds.length || r.suites.some(x => (x.passed || 0) + (x.failed || 0) + (x.skipped || 0) === 0))
+
 // ---- Decompose ----------------------------------------------------------------
 phase('Decompose')
 let D = A.lanes ? { contracts: '', lanes: A.lanes, smoke: '' } : null
@@ -852,9 +858,15 @@ ${dueMisplaced.length ? `Then run each of these tests, selected too early by a l
 with that stage's command narrowed to the test, logging to ${RUN_DIR}/logs/stage-${s.key}-r${n}-misplaced.log:
 ${dueMisplaced.map(d => `- ${d.test} (stage ${d.stage}: ${d.cmds.join(' ; ') || 'its test project, filtered to this test'})`).join('\n')}` : ''}
 Read each log only with tail / grep, for its counts and the names of failing tests — never whole. Time each command (\`date +%s\` before and after) and report its seconds. Mark infraDown when a
-suite could not start or a wave of DB tests came back Inconclusive or skipped: that is a broken run, not a result.`,
+suite could not start or a wave of DB tests came back Inconclusive or skipped: that is a broken run, not a result.
+Return one suites entry per command, in order. Counts come from the command's own summary line in its log (e.g. "N passed",
+"Passed: N"), never from its exit code alone. A test command whose log has NO such summary line did not run (it was
+killed, timed out, or never started): report it with passed 0 and failed 0 — never guess a count, and never count it as
+passed. A command that is not a test run (a build, a check script, a \`test -z\`) has no summary line: report passed 1
+when it exited 0 and failed 1 otherwise.`,
     { label: `integrate ${s.key}: tests${n > 1 ? ` r${n}` : ''}`, phase: 'Integrate', schema: SUITES, ...MECH })
-  let res = await run(1)
+  const withRan = r => r && notRun(r, cmds) ? { ...r, infraDown: true, noCounts: true } : r
+  let res = withRan(await run(1))
   let fixes = 0
   let excused = new Set(EXCUSED)
   // Red means a failing test that is neither a known machine failure nor one the fixer showed fails on the base branch.
@@ -891,7 +903,7 @@ Return the sha.`,
     }
     stageCatches.push(...(fx.testCatches || []).map(c => ({ ...c, stage: s.key })))
     merged = { ...merged, commit: fx.commit || merged.commit }
-    res = await run(fixes + 1)
+    res = withRan(await run(fixes + 1))
   }
   const ok = !!res && !res.infraDown && red(res) === 0
   stageRuns.push({ stage: s.key, status: ok ? 'done' : 'blocked', commit: merged.commit, fixRounds: fixes,
@@ -901,6 +913,7 @@ Return the sha.`,
     logs: `${RUN_DIR}/logs/stage-${s.key}-*.log` })
   if (!ok) {
     stageStop = { stage: s.key, reason: !res ? 'the stage runner returned nothing'
+      : res.noCounts ? `a stage command returned no pass/fail counts, so it did not run (killed, timed out or never started) — read the logs in ${RUN_DIR}/logs, then resume with retryStages`
       : res.infraDown ? `the stage tests did not really run (infrastructure down) — logs in ${RUN_DIR}/logs`
       : `still red after ${fixes} fix round(s) — judge it at this stage before anything above is merged` }
     break
@@ -940,10 +953,16 @@ ${HEAVY ? `Every command below is HEAVY: run it as ${heavyCmd(LOG)}, <log> being
 \`<cmd> > ${RUN_DIR}/logs/${LOG}-<n>.log 2>&1\` (n = its number below):
 ${RUN_CMDS.map((c, i) => `${i + 1}. ${c}`).join('\n') || `1. ${TEST_CMDS}`}
 Read each log only with tail / grep, for its counts and the names of failing tests — never whole. Time each command (\`date +%s\` before and after) and report its seconds. Mark infraDown when a
-suite could not start or a wave of DB tests came back Inconclusive or skipped: that is a broken run, not a result.`,
+suite could not start or a wave of DB tests came back Inconclusive or skipped: that is a broken run, not a result.
+Return one suites entry per command, in order. Counts come from the command's own summary line in its log (e.g. "N passed",
+"Passed: N"), never from its exit code alone. A test command whose log has NO such summary line did not run (it was
+killed, timed out, or never started): report it with passed 0 and failed 0 — never guess a count, and never count it as
+passed. A command that is not a test run (a build, a check script, a \`test -z\`) has no summary line: report passed 1
+when it exited 0 and failed 1 otherwise.`,
   { label: FULL_RUN ? 'integrate: full suites' : 'integrate: guard tests', phase: 'Integrate', schema: SUITES, ...MECH })
 
 const ran = FULL_RUN || GUARD_CMDS.length > 0
+const fullNoCounts = notRun(full, RUN_CMDS)
 const suiteCounts = full ? full.suites.map(x => `${x.cmd}: ${x.passed} passed, ${x.failed} failed${x.skipped ? `, ${x.skipped} skipped` : ''}`).join('; ') : ''
 const step1 = !full ? `1. The full suites do NOT run here: CI runs them on the PR. Baseline: ${A.baseline || 'not recorded'}.`
   : `1. A runner just ran the ${FULL_RUN ? 'full suites' : 'guard tests (the full suites do NOT run here: CI runs them on the PR)'}; do NOT run them again. Counts: ${suiteCounts}.
@@ -957,6 +976,7 @@ const step1 = !full ? `1. The full suites do NOT run here: CI runs them on the P
    ${FULL_RUN && misplacedRows.length ? `These tests were misplaced (a lower stage's filter selected them before the lane they enter through was merged);
    they MUST pass now like any other: ${misplacedRows.map(r => r.test).join('; ')}.` : ''}`
 const integration = ran && !full ? { status: 'blocked', summary: 'the suite runner returned nothing' }
+  : ran && fullNoCounts ? { status: 'blocked', summary: `a ${FULL_RUN ? 'suite' : 'guard'} command returned no pass/fail counts, so it did not run — logs in ${RUN_DIR}/logs` }
   : ran && full.infraDown ? { status: 'blocked', summary: `the ${FULL_RUN ? 'full suites' : 'guard tests'} did not really run (infrastructure down) — logs in ${RUN_DIR}/logs` }
   : await agent(`${COMMON}
 YOUR JOB: finish integration, in ${repoDir} on ${featureBranch} (lanes merged at ${merged.commit} in ${STAGES.length} stage(s):
