@@ -21,6 +21,6 @@ run_profile() {
 
 run_profile "claude (default)"  env -u CLAUDE_CONFIG_DIR
 run_profile "claude-personal"   env CLAUDE_CONFIG_DIR="$HOME/.config/claude-code-personal"
-run_profile "claude-skyline"    env CLAUDE_CONFIG_DIR="$HOME/.config/claude-code-skyline"
+run_profile "claude-paramata"   env CLAUDE_CONFIG_DIR="$HOME/.config/claude-code-paramata"
 
 echo "Done. Restart running Claude sessions to pick up the new versions."
