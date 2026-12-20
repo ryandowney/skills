@@ -63,7 +63,7 @@ tests and mutations.
    memory on crafted input), a crash between two writes that must both happen, and upstream data
    moved or deleted underneath it. These found the most serious bugs in practice.
 
-2. **Architecture.** `/architecture-review` — the 14 numbered `AGENTS.md`/`CLAUDE.md` rules plus the unnumbered
+2. **Architecture.** `/architecture-review` — the numbered `AGENTS.md`/`CLAUDE.md` rules plus the unnumbered
    ones. Skip re-deriving what `LayerRuleTests`, `HandlerResolutionTests`, `MigrationRegistryTests`
    and `ValidationConventionTests` already prove when the suite is green.
 
