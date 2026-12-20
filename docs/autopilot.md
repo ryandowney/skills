@@ -90,6 +90,23 @@ want it in?
   - The owner triages suggestions against `direction.md` and never builds one just because it was
     suggested.
   - The plugin stays generic about where the board lives: any board the agents can reach.
+- **Board adapters.** The board may live in Alchinera or somewhere else, so the owner never touches a
+  board directly. It does six things through an adapter: list cards by column, add a card, move a card,
+  comment on a card (the brief, the result, why it was parked), ask the person (a card in Needs you,
+  answer read later), and link evidence (a commit, screenshots). One line of the repo's autopilot config
+  names the adapter:
+
+  | Board lives in | Adapter |
+  |---|---|
+  | Alchinera | its MCP board and task tools; Needs you becomes an `input` task with one-click answers |
+  | Linear | Linear's MCP server |
+  | GitHub | issues plus a project board, through `gh` |
+  | nowhere yet | `docs/autopilot/board.md` in the repo: always available, no service, easy to move later |
+
+  Everything else (the owner, the guards, the loop) is the same whichever adapter a repo uses.
+- **One owner per software project.** Autopilot is installed once; each repo it runs in brings its own
+  `direction.md`, pattern register, board and isolated-stack ports. On one machine, runs are staggered,
+  one project at a time, because each needs its own test stack.
 - **`docs/autopilot/decisions.md`**: every answer the person gave and every rejection or revert,
   dated. The owner reads it each run, so it never asks the same question twice.
 
