@@ -1,0 +1,5 @@
+{
+  "name": "autopilot",
+  "description": "Autonomous development loop on top of the factory: a product owner per project triages a dev board against the repo's direction.md, picks one slice, briefs it (with a Mobbin-driven UX steward), and drives the factory's plan / execute / fix / verify / ship stages with evidence and an independent judge at the gates, a guard script refusing any push that breaks a rule, and the person's own calls sent to a Needs you column. Shadow mode by default. Requires the factory plugin.",
+  "version": "0.1.0"
+}

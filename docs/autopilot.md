@@ -1,6 +1,6 @@
 # Autopilot: design
 
-Status: **proposed, not built.** Agreed in direction with Ryan on 2026-12-20. Diagram:
+Status: **v0.1.0 built (2026-12-20), shadow mode only:** `plugins/autopilot`. Agreed in direction with Ryan on 2026-12-20. Diagram:
 https://claude.ai/artifact/Q7RUabih8CenkGZXbPBq19
 
 Autopilot lets a repo keep developing without its owner watching. A product owner agent picks the
