@@ -9,6 +9,9 @@ Usage
                  [--approval CARD]... [--acceptance-commit SHA]
                  [--main-checkout DIR] [--started EPOCH] [--review-rounds N]
       Before every push: what is about to be pushed (base...head) must pass every rule.
+  guard.py tripwires [--repo DIR] [--config PATH] PATH...   (or paths on stdin)
+      Which of these paths are the person's calls? Prints each match and its pattern; exit 12
+      when any matches. Use it at Gate 1 on the plan's affected paths, instead of matching by hand.
   guard.py lock --project NAME | unlock
       The machine-wide lap lock (one project at a time; each needs its own test stack).
   guard.py --self-test
@@ -262,6 +265,11 @@ def approved(card: str, decisions_text: str) -> bool:
     return False
 
 
+def tripwire_patterns(cfg: dict, config_rel: str) -> list[str]:
+    """The config's list plus the two that are always tripwires: the config and this script."""
+    return list(cfg["tripwires"]) + [config_rel, cfg.get("guard_self") or "**/autopilot/guard.py"]
+
+
 def check(repo: Path, cfg: dict, config_rel: str, base: str, head: str, approvals: list[str],
           acceptance: str | None, main_checkout: Path | None, started: int | None,
           review_rounds: int | None) -> list[str]:
@@ -305,8 +313,7 @@ def check(repo: Path, cfg: dict, config_rel: str, base: str, head: str, approval
         raise GuardError(SIZE, f"size cap: {len(paths)} files / {lines} lines changed, cap "
                                f"{cap['max_files']} files / {cap['max_lines']} lines. Split the slice.")
 
-    tripwires = list(cfg["tripwires"]) + [config_rel, cfg.get("guard_self") or "**/autopilot/guard.py"]
-    hits = matching(paths, tripwires)
+    hits = matching(paths, tripwire_patterns(cfg, config_rel))
     if hits:
         decisions = approvals_at(repo, base, cfg)
         good = [c for c in approvals if approved(c, decisions)]
@@ -541,6 +548,13 @@ ports: [5499, 5090]
         expect("a dead holder's lock is reclaimed", OK, lambda: lock("b"))
         unlock()
 
+        expect("tripwires subcommand: a hit", TRIPWIRE,
+               lambda: (_ for _ in ()).throw(GuardError(main(["tripwires", "--repo", str(repo),
+                        "src/MoneyController.cs", "src/app.cs"]), "")) )
+        expect("tripwires subcommand: no hit", OK,
+               lambda: None if main(["tripwires", "--repo", str(repo), "src/app.cs"]) == 0
+               else (_ for _ in ()).throw(GuardError(1, "")))
+
         bad = tmp / "bad.yml"
         bad.write_text(cfg_text.replace("mode: live", "mode: yolo"))
         expect("unknown mode is refused", USAGE, lambda: load_config(repo, str(bad)))
@@ -574,6 +588,10 @@ def main(argv: list[str]) -> int:
     c.add_argument("--acceptance-commit")
     c.add_argument("--started", type=int)
     c.add_argument("--review-rounds", type=int)
+    tw = sub.add_parser("tripwires")
+    tw.add_argument("--repo", default=".")
+    tw.add_argument("--config")
+    tw.add_argument("paths", nargs="*")
     lk = sub.add_parser("lock")
     lk.add_argument("--project", required=True)
     sub.add_parser("unlock")
@@ -589,6 +607,16 @@ def main(argv: list[str]) -> int:
             return OK
         repo = Path(git(Path(a.repo), "rev-parse", "--show-toplevel").strip())
         cfg, rel = load_config(repo, a.config)
+        if a.cmd == "tripwires":
+            paths = a.paths or [l.strip() for l in sys.stdin if l.strip()]
+            hits = matching(paths, tripwire_patterns(cfg, rel))
+            for p, h in sorted(hits.items()):
+                print(f"{p}  (matches {', '.join(h)})")
+            if hits:
+                print(f"{len(hits)} of {len(paths)} paths are the person's calls", file=sys.stderr)
+                return TRIPWIRE
+            print(f"none of {len(paths)} paths is a tripwire")
+            return OK
         main_checkout = Path(a.main_checkout) if a.main_checkout else None
         if a.cmd == "preflight":
             rule_paused(repo, cfg, main_checkout)

@@ -8,8 +8,8 @@ review, verify and ship it, and the person answers only the decisions that are t
 Design and rationale: [`docs/autopilot.md`](../../docs/autopilot.md) in this repo.
 Diagram: https://claude.ai/artifact/Q7RUabih8CenkGZXbPBq19
 
-**Status: v0.1.0, shadow mode only so far.** The guard script is tested (`--self-test`); the skills
-have not driven a live lap yet.
+**Status: v0.1.1, shadow mode only so far.** The guard script is tested (`--self-test`). One dry shadow
+lap has run on Alchinera (2026-12-20) and its feedback is folded in; no live lap has run yet.
 
 ## Skills
 
@@ -122,6 +122,7 @@ Run before every push; the conductor never pushes on a non-zero exit and never w
 GUARD=${CLAUDE_PLUGIN_ROOT}/skills/autopilot/guard.py
 python3 $GUARD --self-test                       # proves every rule on throwaway repos
 python3 $GUARD preflight --repo .                # kill switch + config
+python3 $GUARD tripwires --repo . <paths>...      # which paths are the person's calls (exit 12 = some)
 python3 $GUARD lock --project Example            # one lap per machine; `unlock` on every exit
 python3 $GUARD check --repo <worktree> --base origin/main --head HEAD \
   --acceptance-commit <sha> --main-checkout <person's checkout> \

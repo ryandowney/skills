@@ -12,8 +12,8 @@ The owner never touches a board directly. It does six things, through the adapte
 | **ask** | a question for the person: a card in **Needs you** with 2–4 one-click answers; later, read the answer and who gave it |
 | **link evidence** | a commit, a PR, an evidence folder or screenshots on a card |
 
-**Columns** (every adapter): Suggested, Ready, Building, Shipped, Parked, Needs you, and Paused (the
-kill switch: any card in Paused stops every lap). Create missing columns only in live mode, and only
+**Columns** (every adapter), in this order: Paused (the kill switch: any card in it stops every lap),
+Needs you, Suggested, Ready, Building, Shipped, Parked. Create missing columns only in live mode, and only
 the ones on this list.
 
 **Cards carry their source.** Every card autopilot adds says where it came from (a doc and section,
@@ -66,7 +66,8 @@ Body text, if any, as plain paragraphs under the bullets.
 
 - **Columns** are the `##` headings, in that order. **Cards** are `###` headings: `AP-<n> · <title>`.
   Ids are never reused; the next id is one more than the highest in the file.
-- Bullets: `kind` (`bug` / `polish` / `feature` / `question` / `digest` / `paused`), `source`, `added`,
+- Bullets: `kind` (`bug` / `polish` / `feature` / `question` / `digest`; any card under Paused pauses,
+  whatever its kind), `source`, `added`, optional `owner` (who is building it, when not autopilot),
   optional `calls` (which of the person's calls it touches: `money`, `data`, `auth`, `outward`,
   `cross-screen`, or `none`), `options` and `answer` on questions, `evidence` lines.
 - **list / add / move / comment / link evidence:** edit the file — move the whole `###` block under

@@ -2,7 +2,13 @@
 
 Write `docs/autopilot/shadow/YYYY-MM-DD.md` from this. Append a `## Lap HH:MM` section when the
 file already exists. Plain language; the person reads it in two minutes. Never invent a number:
-anything not measured says "not measured".
+anything not measured (wall time on a lap with no clock, tokens) says "not measured".
+
+- **Previous report** = the most recent earlier lap, the same day's included.
+- **Running tally** counts every graded lap in the shadow folder; the first report says 0 · 0 · 0.
+- **Adapter fallback** goes on the header line, with the reason (unreachable, or missing scopes).
+- **Missing inputs** (no pattern register, an unanswered direction section) go under "What it read",
+  with what follows from them (e.g. "ux-steward's first audit would draft the register").
 
 ```markdown
 # Autopilot shadow · <project> · YYYY-MM-DD
@@ -40,7 +46,8 @@ non-goals, UI yes/no>
 <ux-steward's verdict: keep / update / change, with Mobbin references; the acceptance checklist>
 
 ### Acceptance tests it would write
-One line per "done means…" line: the test, and what it would show failing on today's code.
+One line per "done means…" line: the test, its predicted result on today's code (fail, or guard), and
+why. At least one must be predicted to fail.
 
 ### Gate 1 (how it would decide)
 Plan: <scratchpad path> · route <route>.

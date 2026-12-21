@@ -63,6 +63,10 @@ report.
    - one screen → a Suggested card with `kind: polish` and the design attached; it decides this itself;
    - a pattern used across many screens → a **Needs you** card: before and after mocks, the references,
      the measured difference, and options "update everywhere" / "only <screen>" / "keep".
+   A change is *cross-screen* when the pattern's look or behaviour changes and the register (or a code
+   search) shows two or more screens using it. New content inside an unchanged pattern (another group
+   of results in the command menu) is not cross-screen, even if the pattern appears everywhere. The
+   steward decides this, not the owner.
 
 ## `design <brief>` — a slice with UI
 

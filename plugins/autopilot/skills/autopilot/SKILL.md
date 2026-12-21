@@ -19,7 +19,17 @@ available skill, stop: say "autopilot needs the factory plugin (`claude plugin i
 factory@downey-skills`)" and do nothing else.
 
 `GUARD=${CLAUDE_PLUGIN_ROOT}/skills/autopilot/guard.py` — run it, never re-implement its checks in
-prose, and never edit it or the config during a lap (both are tripwire paths).
+prose (path matching included: `$GUARD tripwires <paths>`), and never edit it or the config during a
+lap (both are tripwire paths). When `CLAUDE_PLUGIN_ROOT` is unset (a headless run, a subagent), find
+it with `ls ~/.claude*/plugins/cache/*/autopilot/*/skills/autopilot/guard.py
+~/.config/claude-code-*/plugins/cache/*/autopilot/*/skills/autopilot/guard.py 2>/dev/null | tail -1`, or the
+marketplace source checkout's `plugins/autopilot/skills/autopilot/guard.py`. Never run a copy inside
+the target repo.
+
+**Roles when a skill can't be invoked.** The owner and the steward should each run in a fresh
+subagent with their skill. When that is impossible (the skill isn't loaded there), the conductor may do
+their work in-line by reading their SKILL.md files. The **Gate 2 judge is never done in-line**: no
+fresh judge available → the slice parks.
 
 ---
 
@@ -41,11 +51,13 @@ prose, and never edit it or the config during a lap (both are tripwire paths).
   fill them in, never build on a guess at them.
 - **The board** — through the adapter the config names; `references/board-adapters.md` defines the six
   operations. If the primary adapter is unreachable and `board.fallback: file` is set, use the file
-  board and say so in the report; never silently skip a board.
+  board and say so on the report's header line. "Unreachable" includes reachable but lacking the
+  scopes the adapter needs. Never silently skip a board.
 - **`docs/autopilot/decisions.md`** — every answer, rejection and revert. Read before picking.
 - **`docs/ux/patterns.md`** — the pattern register (`ux-steward` keeps it).
-- The repo's `CLAUDE.md` / `AGENTS.md` — its rules, commands, test stack and how it ships. They win
-  over any default here.
+- The repo's `CLAUDE.md` — its rules, commands, test stack and how it ships; it wins over any default
+  here. Read `AGENTS.md` only when there is no `CLAUDE.md` (an untracked or older AGENTS.md is not a
+  source).
 
 ## Every lap
 
@@ -87,9 +99,12 @@ A **fresh** subagent that sees only the brief (and the design doc's checklist), 
 conventions and the running isolated stack — never the plan or the build — turns each "Done means…"
 line into a browser acceptance test. Commit them alone as the lap branch's first commit,
 `acceptance: <slug>`, and record the sha as `ACCEPTANCE`. Run them: each must **fail** on the base
-(for a bug, that failing run is the reproduction). A test that passes before the build proves nothing;
-rewrite it or drop the line from the brief and say so. Shadow mode writes the test list into the
-report instead and runs nothing.
+(for a bug, that failing run is the reproduction; no failing run → no reproduction → park the bug). A
+test that passes before the build proves nothing about the change; rewrite it, or mark it a **guard**
+(a "nothing else broke" line, e.g. no error shown) — guards may pass on the base, but at least one test
+per slice must fail on it. The writer follows the repo's e2e folder and copies the conventions of the
+spec nearest the screen. Shadow mode runs nothing: it lists each test with its **predicted** result on
+today's code (fail / guard) and why.
 
 ### 4. Plan → `factory:factory-plan <brief> --brief <brief>`
 
@@ -101,8 +116,8 @@ to the scratchpad, not the repo.
 **GATE 1 (owner).** `autopilot-owner gate1 <plan> <brief>` approves only when ALL hold, and records each
 as a yes/no with the evidence:
 - every contract line traces to the brief, and every brief line to a contract or acceptance test;
-- the plan touches no tripwire path, unless an approved Needs you card covers exactly this. List the
-  plan's affected paths and match each against `tripwires` in the config; the guard repeats this
+- the plan touches no tripwire path, unless an approved Needs you card covers exactly this: pipe the
+  plan's affected paths to `$GUARD tripwires --repo <repo>` (exit 12 = a hit). The guard repeats the
   check on the real diff at ship time, so a miss here costs the whole build;
 - the slice fits the level (1 bug with a reproduction · 2 UI polish inside existing patterns · 3 small
   feature: about 30 files or fewer, no migration, no new screen, no new entity, no auth boundary ·
@@ -110,7 +125,9 @@ as a yes/no with the evidence:
 - route `direct`/`bugfix`/`single-unit`/`small` per the factory's table; `full` only at level 4.
 
 Not approved → the card goes to Parked (live) with the owner's reason, and the lap ends. **Shadow mode
-stops here**: write the report (below) and finish.
+stops here**: write the report (below) and finish. A shadow lap may skip `factory-plan` when the budget
+is short (a **dry** lap); then Gate 1 says "not run: no plan", predicts the affected paths from the
+code, and runs them through `$GUARD tripwires`.
 
 ### 5. Build (live only) → `factory:factory-execute`, then `factory:factory-fix`
 
@@ -154,9 +171,12 @@ Then the repo's way, per `ship` in the config:
 - `pr` — `factory:factory-ship` (PR, CI to green). Merge only when the config has `merge: auto`;
   otherwise the card goes to Needs you as "merge?" with the evidence.
 
-**Visual changes ship behind a "new" flag.** Anything that changes how a screen looks lands switched off
-or marked new, the repo's way (a feature flag, a "New" badge, an opt-in setting). The digest asks the
-person to keep it or say not this.
+**Visual changes ship behind a "new" flag.** A *visual change* is one that changes how an existing
+screen or pattern looks or behaves (layout, density, a control moved or removed, a new pattern). Adding
+content inside an existing pattern (rows in a list, a field rendered like its neighbours) is not. A
+visual change lands switched off or marked new, the repo's way (a feature flag, a "New" badge, an
+opt-in setting); when the repo has no such mechanism, it ships as its own commit, and the digest gives
+the person keep / not this with the revert ready. Building a flag mechanism is a slice of its own.
 
 Then: card → **Shipped** with the commit / PR, the evidence link and the judge's verdict as a comment.
 
@@ -171,10 +191,12 @@ isolated stack as the repo's recipe says.
 ## Shadow mode (the default)
 
 Runs steps 0–4 and records, builds nothing, ships nothing, writes nothing to the board or the canvas.
-The ONLY repo write is the day's report, `docs/autopilot/shadow/YYYY-MM-DD.md` (append a section if
-the file exists — several laps a day are fine), from `references/shadow-report.md`. Commit it alone on
-a branch off the base and push it through the guard, which in shadow mode refuses any path outside the
-shadow folder. Set `shadow_commit: false` in the config to leave it uncommitted instead.
+The report is the **only** repo write: `docs/autopilot/shadow/YYYY-MM-DD.md` (append a section if
+the file exists — several laps a day are fine), from `references/shadow-report.md`. Briefs and plans go
+to the scratchpad. With `shadow_commit: true` commit the report alone on a branch off the base in its
+own worktree and push it through the guard (which in shadow mode refuses any path outside the shadow
+folder); with `shadow_commit: false`, or when the person asked for a dry run with no commit, leave it
+uncommitted.
 
 **Agreement is the point of shadow.** Each report's first section grades the previous report: did the
 person (or their own sessions) build what the owner picked, something else, or nothing? Read `git log`
