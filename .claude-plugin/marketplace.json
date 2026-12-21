@@ -23,11 +23,6 @@
       "name": "autopilot",
       "source": "./plugins/autopilot",
       "description": "/autopilot — the factory with a product owner at the wheel: picks one slice from a dev board against direction.md, briefs it, builds it through the factory's stages with evidence-based gates and a push guard, and asks the person only their own calls. Shadow mode first. Needs the factory plugin."
-    },
-    {
-      "name": "linear-router",
-      "source": "./plugins/linear-router",
-      "description": "Route agents to the right Linear workspace, team and board per repo, over MCP (OAuth or API key) or the GraphQL API."
     }
   ],
   "description": "Claude Code skills for spec-to-PR feature work in IDesign-layered .NET + SvelteKit repos."
