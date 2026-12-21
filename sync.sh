@@ -14,8 +14,19 @@ PLUGINS=$(python3 -c "import json; print(' '.join(p['name'] for p in json.load(o
 run_profile() {
   local label="$1"; shift
   echo "== $label"
+  local out
   for plugin in $PLUGINS; do
-    "$@" claude plugin update "$plugin@downey-skills"
+    # A plugin is opt-in per profile (autopilot is installed only where wanted): skip one this
+    # profile does not have, but still fail loudly on any other update error.
+    if ! out=$("$@" claude plugin update "$plugin@downey-skills" 2>&1); then
+      if printf '%s' "$out" | grep -q "is not installed"; then
+        echo "- $plugin: not installed in this profile, skipped"
+        continue
+      fi
+      printf '%s\n' "$out" >&2
+      return 1
+    fi
+    printf '%s\n' "$out"
   done
 }
 
